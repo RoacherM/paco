@@ -130,7 +130,6 @@ export class UserBashBlock implements Component, SpineMember, ClockGated {
     return paintMarker(this.theme, {
       state: running ? "running" : this.status === "error" ? "error" : "done",
       glyph: this.excludeFromContext ? "!!" : GLYPHS.shell,
-      color: "bashMode",
       endedAt: this.endedAt,
       phase: this.phase,
       lead: this.excludeFromContext ? "!" : "",

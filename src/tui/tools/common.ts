@@ -175,13 +175,13 @@ export type CallMarker = "$" | "◆";
 export class CallLine implements Component {
   /** Set by a renderer whose call row opens a view (a task's live progress): a click on the row
    * then opens the inspector instead of toggling the block. Read at click time. */
-  inspect: (() => InspectTarget | undefined) | undefined;
+  inspect: (() => InspectTarget | { title: string; open(): void } | undefined) | undefined;
 
   constructor(
     readonly marker: CallMarker,
-    private readonly theme: Theme,
-    private readonly body: string,
-    private readonly context: Pick<ToolRenderContext, "state" | "durationMs" | "isError" | "isPartial" | "executionStarted" | "expanded">,
+    protected readonly theme: Theme,
+    protected readonly body: string,
+    protected readonly context: Pick<ToolRenderContext, "state" | "durationMs" | "isError" | "isPartial" | "executionStarted" | "expanded">,
     private readonly extra = "",
   ) {
     // Pi builds the call component again when the tool starts (markExecutionStarted -> updateDisplay),
@@ -216,7 +216,7 @@ export class CallLine implements Component {
 
   invalidate(): void {}
 
-  inspectTargetAt(row: number): InspectTarget | undefined {
+  inspectTargetAt(row: number) {
     return row === 0 ? this.inspect?.() : undefined;
   }
 

@@ -6,6 +6,7 @@ import test from "node:test";
 import { drawAt } from "../dist/tui/clock.js";
 import { GLYPHS, LANDING_MS, landingFrame, paintMarker, spinFrame, TICK_MS } from "../dist/tui/glyphs.js";
 import { toolBlock } from "../dist/tui/tools/block.js";
+import { verbGroupLine } from "../dist/tui/tools/group.js";
 import { builtInToolRenderers } from "../dist/tui/tools/index.js";
 import { UserBashBlock } from "../dist/tui/bash-block.js";
 import { createPacoTheme } from "../dist/tui/theme.js";
@@ -33,21 +34,42 @@ test("landing: × + × + one tick each, then nothing (settled)", () => {
 });
 
 test("paintMarker: pending dim +, running accent, settled kind glyph, failed red ×; a held block never shakes", () => {
-  const marker = { glyph: "◆", color: "muted" };
+  const marker = { glyph: "◆" };
   assert.equal(paintMarker(theme, { ...marker, state: "pending" }, 0), theme.fg("dim", "+"));
+  assert.equal(paintMarker(theme, { ...marker, state: "running" }, 319), theme.fg("accent", "+"));
   assert.equal(paintMarker(theme, { ...marker, state: "running" }, 320), theme.fg("accent", "×"));
-  assert.equal(paintMarker(theme, { ...marker, state: "done" }, 0), theme.fg("muted", "◆"));
+  assert.equal(paintMarker(theme, { ...marker, state: "done" }, 0), theme.fg("success", "◆"));
   assert.equal(paintMarker(theme, { ...marker, state: "error" }, 0), theme.fg("error", "×"));
   assert.equal(paintMarker(theme, { ...marker, state: "done", endedAt: 0 }, 80), theme.fg("accent", "+"));
   assert.equal(paintMarker(theme, { ...marker, state: "error", endedAt: 0 }, 160), theme.fg("error", "×"));
-  assert.equal(paintMarker(theme, { ...marker, state: "done", endedAt: 0 }, 80, false), theme.fg("muted", "◆"), "outside the tip: settled at once");
-  assert.equal(drawAt(0, () => paintMarker(theme, { ...marker, state: "done", endedAt: 0 })), theme.fg("muted", "◆"), "drawAt holds the clock: no shake either");
+  assert.equal(paintMarker(theme, { ...marker, state: "done", endedAt: 0 }, 80, false), theme.fg("success", "◆"), "outside the tip: settled at once");
+  assert.equal(drawAt(0, () => paintMarker(theme, { ...marker, state: "done", endedAt: 0 })), theme.fg("success", "◆"), "drawAt holds the clock: no shake either");
   assert.equal(paintMarker(theme, { ...marker, state: "running", lead: "!" }, 0), theme.fg("accent", "!+"), "`!!` turns as !+/!×, two cells like `!!`");
 });
 
 function context(overrides) {
   return { args: {}, toolCallId: "c", invalidate() {}, lastComponent: undefined, state: {}, cwd: "/", executionStarted: true, argsComplete: true, isPartial: true, expanded: false, ...overrides };
 }
+
+test("settled tools and groups are green, commands and thinking are purple and errors stay red", () => {
+  for (const appearance of ["dark", "light"]) {
+    const palette = createPacoTheme(appearance);
+    const call = (name, args, state) => toolBlock(name, builtInToolRenderers[name])
+      .renderCall(args, palette, context({ isPartial: false, args, ...state })).render(66)[0];
+    const group = status => verbGroupLine([{ groupKind: "read", status }, { groupKind: "read", status: "done" }], palette, 66);
+    const args = { command: "test -f file" };
+    assert.ok(call("read", { path: "file" }).includes(palette.fg("success", "◆")));
+    assert.ok(group("done").includes(palette.fg("success", "◈")));
+    assert.ok(group("error").includes(palette.fg("error", "◈")));
+    assert.ok(call("bash", args).includes(palette.fg("accent", "$")));
+    assert.ok(call("bash", args, { isError: true }).includes(palette.fg("error", "×")));
+    assert.equal(paintMarker(palette, { state: "done", glyph: GLYPHS.model }), palette.fg("accent", "◇"));
+    for (const [excludeFromContext, glyph] of [[false, "$"], [true, "!!"]]) {
+      const block = UserBashBlock.fromMessage(palette, { ...args, exitCode: 0, output: "", cancelled: false, excludeFromContext });
+      assert.ok(block.render(66)[0].includes(palette.fg("accent", glyph)));
+    }
+  }
+});
 
 test("a tool call drawn while running shakes as it lands, then settles on its kind glyph", async () => {
   const framed = toolBlock("read", builtInToolRenderers.read);

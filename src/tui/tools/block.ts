@@ -72,7 +72,8 @@ class Railed implements Component {
     if (!(this.inner instanceof LinesComponent) && !(this.inner instanceof CallLine)) return undefined;
     const target = this.inner.inspectTargetAt(event.y);
     if (target === undefined) return undefined;
-    this.onInspect(target);
+    if ("open" in target) target.open();
+    else this.onInspect(target);
     return { handled: true };
   }
 
@@ -90,15 +91,13 @@ class Railed implements Component {
     });
   }
 
-  /** The rotating x while the call runs, then `$` in the shell's amber or a muted `◆`; a red `×` if
-   * it failed. Read at displayNow(), so a call held still outside the tip holds its marker too. */
+  /** Read at displayNow() so a call held still outside the tip holds its marker too. */
   private marker(): string {
     if (this.state === "running" && this.timing !== undefined) this.timing.markerShownRunning = true;
     const shell = this.inner instanceof CallLine && this.inner.marker === GLYPHS.shell;
     const glyph = paintMarker(this.theme, {
       state: this.state,
       glyph: shell ? GLYPHS.shell : GLYPHS.tool,
-      color: shell ? "bashMode" : "muted",
       endedAt: this.timing?.markerEndedAt,
       phase: this.timing?.markerPhase,
     });

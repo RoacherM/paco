@@ -38,6 +38,9 @@ export interface DispatchItemSummary {
   kind: DispatchItemKind;
   name?: string;
   status: DispatchItemStatus;
+  /** A process ending does not by itself establish success. */
+  exitCode?: number | undefined;
+  stoppedBy?: string | undefined;
   label: string;
   active: boolean;
   finite: boolean;
@@ -92,11 +95,14 @@ export interface OutboxItem {
 export interface DispatchExtraItem {
   id: string;
   active: boolean;
+  status?: string;
   row: (theme: import("@earendil-works/pi-coding-agent").Theme) => string;
   detail: (theme: import("@earendil-works/pi-coding-agent").Theme) => { title: string; subtitle?: string | undefined; lines: readonly string[] };
 }
 
 export interface DispatchUiAdapter {
+  copy?: (text: string) => Promise<void>;
+  status?: (items: readonly import("./task-state.js").TaskState[], boardSeq: number) => string | undefined;
   /** Host renderers for dispatch tools (Paco passes its transcript components); Pi's defaults
    * apply to any tool not listed. */
   toolRenderers?: Partial<Record<string, Pick<ToolDefinition, "renderCall" | "renderResult">>>;

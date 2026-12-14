@@ -14,6 +14,24 @@ test("both grok palettes construct a complete Pi Theme", () => {
   }
 });
 
+test("task text and every status stay readable in both window and selection backgrounds", () => {
+  const luminance = ({ r, g, b }) => {
+    const [red, green, blue] = [r, g, b].map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  for (const variant of ["light", "dark"]) {
+    const { colors } = createPacoTheme(variant);
+    for (const foreground of ["text", "toolOutput", "muted", "dim", "error", "success", "warning", "customMessageLabel", "accent"]) {
+      for (const background of ["selectedBg", "customMessageBg", "userMessageBg"]) {
+        const fg = luminance(colors[foreground]);
+        const bg = luminance(colors[background]);
+        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        assert.ok(ratio >= 4.5, `${variant} ${foreground} on ${background} has contrast ${ratio}`);
+      }
+    }
+  }
+});
+
 test("appearance follows COLORFGBG and defaults to dark", () => {
   assert.equal(detectAppearance({}), "dark");
   assert.equal(detectAppearance({ COLORFGBG: "15;0" }), "dark");

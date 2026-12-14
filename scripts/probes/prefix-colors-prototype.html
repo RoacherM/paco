@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Paco · 对话前缀</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;--bg:#181616;--user:#202128;--ink:#eeeef4;--out:#d3d4de;--soft:#aaacbb;--line:#393a40;--edge:#626472;--green:#79ddb0;--violet:#c4abff;--amber:#e0af68;--red:#ff9198;--blue:#82c7ff;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+body:has(#light:checked){--bg:#fafafa;--user:#f0eff4;--ink:#1f2028;--out:#333640;--soft:#505362;--line:#d6d6dc;--edge:#9697a4;--green:#076640;--violet:#6935b5;--amber:#a27612;--red:#b0263d;--blue:#075eac}
+main{max-width:814px;margin:auto;padding:clamp(12px,4vw,36px)}
+header,nav,label,.line,.bar,.entry,.question{display:flex;align-items:center}
+header{justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:18px}
+h1{margin:0;font-size:16px;font-weight:600}nav{gap:16px;color:var(--soft)}label{cursor:pointer;gap:5px;min-height:30px}input{margin:0;accent-color:var(--violet)}label:has(:checked){color:var(--ink)}
+section{font:clamp(13px,2.35vw,16px)/1.58 'Helix Mono',Menlo,monospace;--tool:var(--green);--shell:var(--violet);--prompt:var(--violet)}
+body:has(#old:checked) section{--tool:var(--soft);--shell:var(--amber);--prompt:var(--soft)}
+.question{background:var(--user);padding:12px 1ch;margin:0 0 1.1em;gap:1ch}
+.line{white-space:pre;min-width:0}.line span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+small{margin-left:auto;color:var(--soft);padding-left:1ch;font-size:inherit}
+b,i,em,strong,u,s,code{font:inherit;text-decoration:none}
+b{color:var(--tool)}i{color:var(--shell)}em{color:var(--green)}strong{color:var(--violet)}u{color:var(--red)}s{color:var(--line)}code{color:var(--blue)}
+.muted{color:var(--soft)}.out{color:var(--out)}.notice{margin:1.25em 0 1em 2ch}.notice strong{margin-inline:1ch}
+.entry{margin-top:1.35em;border:1px solid var(--edge);border-radius:6px;padding:9px 1ch;color:var(--prompt);position:relative}
+.bar{margin-top:.6em;justify-content:space-between;gap:1ch;white-space:pre}.bar span{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:560px){small,.bar .extra{display:none}.notice{margin-left:1ch}nav{gap:10px}header{gap:6px}h1{font-size:14px}}
+</style>
+<main>
+<header><h1>Paco · 对话前缀</h1><nav aria-label="比较配色">
+<label><input type="radio" name="tone" id="old">灰黄</label>
+<label><input type="radio" name="tone" id="new" checked>绿紫</label>
+<label><input type="checkbox" id="light">浅色</label>
+</nav></header>
+<!-- Same task, command and result text as the 66-column offline terminal run. -->
+<section aria-label="离线会话回放">
+<div class="question"><strong>❯</strong> 检查会话和配置</div>
+<div class="line"><s>├─</s><b>◆</b><span> task <strong>@review</strong> "Review CLI 退出恢复命令"</span><small>1.4s</small></div>
+<div class="line out"><s>│</s><span>   <em>✓ completed</em> · 退出后可用原会话 ID 恢复。</span></div>
+<div class="line"><s>├─</s><b>◆</b><span> task · 2 tasks  <em>2 completed</em></span><small>1.4s</small></div>
+<div class="line out"><s>│</s><span>     <em>✓ completed</em>  @config  Check config 保存设置 · 配置文件内容保持不变。</span></div>
+<div class="line out"><s>│</s><span>     <em>✓ completed</em>  @history  Check history 会话恢复 · 历史记录校验通过。</span></div>
+<div class="line out"><s>├─</s><i>$</i><span> printf 'expected high, received low\n'; exit 1</span><strong> · Log ›</strong></div>
+<div class="line"><s>├─</s><b>◆</b><span> status all  <code>1 running</code>, <em>3 completed</em></span><small>1ms</small></div>
+<div class="line"><s>├─</s><b>◆</b><span> wait 2 tasks  <em>2 completed</em></span><small>1ms</small></div>
+<div class="line"><s>│</s></div>
+<div class="line"><s>│</s><span>   检查结束。请查看后台命令的退出码。</span></div>
+<div class="line"><s>│</s></div>
+<div class="line muted"><s>╰─</s> Worked for 2.8s</div>
+<div class="notice out"><div class="line"><u>✗ failed · exit 1</u><strong>Log ›</strong><span> printf 'expected high, received low\n'; exit 1</span></div>
+<div class="line">  expected high, received low</div></div>
+<div class="entry">❯</div>
+<div class="bar"><span>Shift+Tab<span class="muted">:effort</span><span class="extra">  │  Ctrl+t<span class="muted">:thinking</span></span></span><div><strong>Tasks 4</strong>  <u>✗ 1</u>  <em>✓ 3</em></div></div>
+</section>
+</main>
+</html>

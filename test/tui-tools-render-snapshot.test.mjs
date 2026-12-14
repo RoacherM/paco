@@ -363,10 +363,10 @@ test("snapshot: tool block frame around a built-in renderer", () => {
   assert.ok([fg("accent", "+"), fg("accent", "×")].some((x) => runningRow === `   ${x} ${withBar(call, 0, 75)}`), JSON.stringify(runningRow));
   // Arguments still streaming: a dim `+`, not turning yet, and no clock until it starts.
   assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx({ isPartial: true, executionStarted: false })).render(80), [`   ${fg("dim", "+")} ${call}`]);
-  assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx()).render(80), [`   ${fg("bashMode", "$")} ${call}`]);
+  assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx()).render(80), [`   ${fg("accent", "$")} ${call}`]);
   assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx({ isError: true })).render(80), [`   ${fg("error", "×")} ${call}`]);
   const read = toolBlock("read", readRenderers);
-  assert.deepEqual(read.renderCall({ path: "a.ts" }, theme, ctx()).render(80), [`   ${fg("muted", "◆")} ${out("read")} ${out("a.ts")}`]);
+  assert.deepEqual(read.renderCall({ path: "a.ts" }, theme, ctx()).render(80), [`   ${fg("success", "◆")} ${out("read")} ${out("a.ts")}`]);
   assert.deepEqual(framed.renderResult(text("a\nb"), expanded, theme, ctx()).render(80), [
     `     ${fg("toolOutput", "a")}`,
     `     ${fg("toolOutput", "b")}`,
@@ -379,7 +379,7 @@ test("snapshot: tool block frame around a built-in renderer", () => {
 test("snapshot: tool block fallback for a tool without renderers", () => {
   const framed = toolBlock("mcp_thing", undefined);
   const call = framed.renderCall({}, theme, ctx()).render(40);
-  assert.deepEqual(call.map((line) => line.trimEnd()), [`   ${fg("muted", "◆")} ${fg("toolTitle", b("mcp_thing"))}`]);
+  assert.deepEqual(call.map((line) => line.trimEnd()), [`   ${fg("success", "◆")} ${fg("toolTitle", b("mcp_thing"))}`]);
 
   const lines = numbered(12);
   const output = text(`${lines.join("\n")}\n\n`);
@@ -446,7 +446,7 @@ test("snapshot: user bash block", () => {
   // The `!cmd` block paints every row `toolOutput`, the ellipsis included (8.4: kept on purpose).
   // Success takes no status row; a replayed command has no run time.
   assert.deepEqual(done.render(80), [
-    `   ${fg("bashMode", "$")} ${out("seq 1 20")}`,
+    `   ${fg("accent", "$")} ${out("seq 1 20")}`,
     outRow("line 1"),
     outRow("line 2"),
     outRow("… +15 lines"),
@@ -460,6 +460,6 @@ test("snapshot: user bash block", () => {
   const crashed = UserBashBlock.fromMessage(theme, { command: "x", output: "a\r\nb", exitCode: undefined, cancelled: false });
   assert.deepEqual(crashed.render(80), [`   ${fg("error", "×")} ${out("x")}`, outRow("a"), outRow("b"), `     ${fg("error", "✗ failed")}`]);
   const cancelled = UserBashBlock.fromMessage(theme, { command: "sleep 9", output: "", exitCode: undefined, cancelled: true });
-  assert.deepEqual(cancelled.render(80), [`   ${fg("bashMode", "$")} ${out("sleep 9")}`, `     ${fg("warning", "(cancelled)")}`]);
+  assert.deepEqual(cancelled.render(80), [`   ${fg("accent", "$")} ${out("sleep 9")}`, `     ${fg("warning", "(cancelled)")}`]);
 
 });

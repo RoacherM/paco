@@ -10,6 +10,7 @@ import { PacoConfigError } from "../errors.js";
 import { pacoStateDir } from "../paths.js";
 import { emitTaskHook } from "../hook-events.js";
 import { rewritePiText } from "../pi-output.js";
+import { bashRenderers } from "../tui/tools/mutating.js";
 import { createPacoUiAdapter, createTodoTool, SessionTodoStore } from "./dispatch-paco-ui.js";
 import { loadAgents } from "./dispatch/agents.js";
 import { DispatchRuntime } from "./dispatch/runtime.js";
@@ -99,6 +100,12 @@ export function createPacoDispatchExtension(options: PacoDispatchOptions): Inlin
         });
       }
       runtime.mount(pi);
+      // Replay precedes session_start, when dispatch can safely register its Bash tool. Only
+      // decorate Paco's default renderer here, preserving any extension's own Bash renderer.
+      pi.registerToolRenderer?.((name, next) => {
+        const base = next();
+        return name === "bash" && base === bashRenderers ? host.ui?.toolRenderers?.bash ?? base : base;
+      });
       pi.registerTool(createTodoTool(new SessionTodoStore()));
     },
   };

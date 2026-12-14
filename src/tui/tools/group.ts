@@ -208,7 +208,6 @@ export function verbGroupLine(members: MemberLike[], theme: Theme, width: number
   const bullet = `${paintMarker(theme, {
     state: anyRunning ? "running" : anyFailed ? "error" : "done",
     glyph: GLYPHS.group,
-    color: "muted",
     // One failed member doesn't fail the others: the row keeps its own glyph, in red.
     failedGlyph: GLYPHS.group,
     endedAt: ended.length > 0 ? Math.max(...ended) : undefined,
@@ -222,10 +221,9 @@ export function verbGroupLine(members: MemberLike[], theme: Theme, width: number
   return lead + bullet + fitCallRow({ body: text, tail: "", bar }, contentWidth, "…");
 }
 
-/** A muted `◈ ...` line laid out with the same 3-column lead as every other line (rail + padding),
- * for the "N more" and "fold" affordances, which have no rail of their own to draw. */
+/** Fold controls are actions, independent of the group's outcome. */
 function leadLine(theme: Theme, text: string): string {
-  return " ".repeat(PREFIX) + theme.fg("muted", text);
+  return " ".repeat(PREFIX) + theme.fg("accent", GLYPHS.group) + " " + theme.fg("muted", text);
 }
 
 function isGroupable(component: Component): component is ToolEntry {
@@ -549,7 +547,7 @@ export class GroupedMessages implements Component {
     if (capped) {
       const hidden = members.length - visible.length;
       const reveal = clickTarget(() => { this.revealed.add(anchor); this.cacheVersion += 1; this.prefixCache = undefined; this.tui.requestRender(); });
-      placed.push({ component: reveal, lines: [leadLine(this.theme, `◈ ${hidden} more`)], skipped: 0, member: TRUNK, toolish: true });
+      placed.push({ component: reveal, lines: [leadLine(this.theme, `${hidden} more`)], skipped: 0, member: TRUNK, toolish: true });
     }
     for (const member of visible) placed.push(place(member, member.render(width), width));
     if (!all) {
@@ -560,7 +558,7 @@ export class GroupedMessages implements Component {
         this.prefixCache = undefined;
         this.tui.requestRender();
       });
-      placed.push({ component: fold, lines: [leadLine(this.theme, "◈ fold")], skipped: 0, member: TRUNK, toolish: true });
+      placed.push({ component: fold, lines: [leadLine(this.theme, "fold")], skipped: 0, member: TRUNK, toolish: true });
     }
   }
 

@@ -1,5 +1,5 @@
 // Assistant message rendering ("M4 视觉细节"): thinking blocks that stream as `× Thinking…` (the rotating x)
-// + last 3 lines, then collapse to a dim `◇ 2.1s`. Pi's `AssistantMessageComponent` can't do this: `hideThinkingBlock` /
+// + last 3 lines, then collapse to `◇ 2.1s`. Pi's `AssistantMessageComponent` can't do this: `hideThinkingBlock` /
 // `hiddenThinkingLabel` are one flag and one static string for the *whole* component, but a message
 // can hold several thinking runs, each needing its own duration and its own click-to-expand state.
 // So thinking is rendered here, from scratch. Text runs go through `MeasuredMarkdown` (body text at a
@@ -99,7 +99,7 @@ class ThinkingBlock implements Component {
       this.timing.shownActive = true;
       const bodyPad = " ".repeat(MARKER_PAD + 2);
       const contentWidth = Math.max(1, width - bodyPad.length);
-      const label = `${paintMarker(this.theme, { state: "running", glyph: GLYPHS.model, color: "dim" })} ${this.theme.fg("muted", "Thinking…")}`;
+      const label = `${paintMarker(this.theme, { state: "running", glyph: GLYPHS.model })} ${this.theme.fg("muted", "Thinking…")}`;
       const transformed = applyTransformers(this.text, "assistant-thinking", true, contentWidth, this.transformers);
       // Wrap first, *then* take the last 3 rows: a `fit()`/`truncateToWidth` per logical line (the
       // prior bug here) throws away everything past the terminal's width instead of carrying it to
@@ -111,17 +111,14 @@ class ThinkingBlock implements Component {
         ...tail.map((line) => `${bodyPad}${this.theme.fg("dim", line)}`),
       ];
     }
-    // One dim row, no bold and no clock: thinking is the least informative line of a turn
-    // Replayed history: no live
-    // thinking_start/delta/end ever reached this block, so there's no real duration to show -- a
-    // bare `◇ thought` rather than a misleadingly precise (and always-zero) `0.0s`.
+    // Replayed history has no timing events. Show `◇ thought` when no duration was recorded.
     const hasTiming = this.timing.startedAt !== undefined || this.timing.lastAt !== undefined;
     const label = hasTiming
       ? formatDuration((this.timing.lastAt ?? this.timing.startedAt ?? 0) - (this.timing.startedAt ?? this.timing.lastAt ?? 0))
       : "thought";
     // A run seen streaming shakes twice as it lands (its flash started then); a replayed one doesn't.
     const endedAt = this.timing.shownActive === true && this.flash.startedAt > 0 ? this.flash.startedAt : undefined;
-    const marker = paintMarker(this.theme, { state: "done", glyph: GLYPHS.model, color: "dim", endedAt });
+    const marker = paintMarker(this.theme, { state: "done", glyph: GLYPHS.model, endedAt });
     const header = fit(`${pad}${marker} ${this.theme.fg("dim", label)}`, width);
     if (!this.expanded) return [header];
     return [header, ...this.expandedBody().render(width)];

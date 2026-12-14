@@ -206,9 +206,9 @@ test("real app: click the bash block's ellipsis, scroll the overlay, Esc back to
     ["waitFor", "LONG-BASH-DONE", { screen: true }],
     ["key", "ctrl+o"], ["waitFor", "… +35 lines", { screen: true }],
     ["clickText", "… +35 lines"],
-    ["waitFor", "[× Esc]", { screen: true }], ["screen", "opened"],
+    ["waitFor", "Esc close [×]", { screen: true }], ["screen", "opened"],
     ["type", "G"], ["waitFor", "out-40", { screen: true }], ["screen", "end"],
-    ["key", "esc"], ["waitGone", "[× Esc]"],
+    ["key", "esc"], ["waitGone", "Esc close [×]"],
     ["type", "after"], ["waitFor", "❯ after", { screen: true }],
     ["key", "ctrl+d"],
   ];

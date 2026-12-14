@@ -6,7 +6,7 @@
 // while it runs, two quick shakes when it lands, then its kind glyph -- or a red `×` if it failed.
 // A frame is a pure function of the time, read from clock.ts, so a block the turn spine holds still
 // outside its tip (spine.ts ClockGated) holds its marker still too, and never shakes there.
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 
 import { clockHeld, displayNow } from "./clock.js";
 
@@ -54,10 +54,8 @@ export type MarkerState = "pending" | "running" | "done" | "error";
 
 export interface Marker {
   state: MarkerState;
-  /** The glyph once settled (`$`, `◆`, `◈`, `◇`). */
-  glyph: string;
-  /** Its colour once settled. */
-  color: ThemeColor;
+  /** A shell marker identifies a command, even when it only started a background process. */
+  glyph: (typeof GLYPHS)["shell" | "tool" | "group" | "model"] | "!!";
   /** Settled with a failure: the glyph a failure settles on, default a red `×`. */
   failedGlyph?: string;
   /** When it ended, if it was seen running: it shakes for LANDING_MS after this. */
@@ -70,13 +68,15 @@ export interface Marker {
 
 /** `marker` painted at `now`. The landing shake plays only while `landing` (a block in the tip). */
 export function paintMarker(theme: Pick<Theme, "fg">, marker: Marker, now = displayNow(), landing = !clockHeld()): string {
-  const { state, glyph, color, endedAt, phase = 0, lead = "" } = marker;
+  const { state, glyph, endedAt, phase = 0, lead = "" } = marker;
   const frame = (text: string) => lead + text;
   if (state === "pending") return theme.fg("dim", frame("+"));
   if (state === "running") return theme.fg("accent", frame(spinFrame(now, phase)));
   const shake = landing ? landingFrame(now, endedAt) : undefined;
   if (shake !== undefined) return theme.fg(state === "error" ? "error" : "accent", frame(shake));
-  return state === "error" ? theme.fg("error", marker.failedGlyph ?? frame("×")) : theme.fg(color, glyph);
+  if (state === "error") return theme.fg("error", marker.failedGlyph ?? frame("×"));
+  const tool = glyph === GLYPHS.tool || glyph === GLYPHS.group;
+  return theme.fg(tool ? "success" : "accent", glyph);
 }
 
 /** Redraws every tick until a landing that starts now has played, for a block nothing else redraws

@@ -105,7 +105,8 @@ test("task/task_status/task_wait/task_cancel: a completed job puts its summary o
     const context = renderCtx();
     const collapsed = tool.renderResult(result, { expanded: false, isPartial: false }, theme, context).render(80);
     assert.equal(collapsed.length, 0, `${name}: a success takes no row of its own`);
-    assert.match(context.state.callSummary, /3 turns · 2 lines · job-1/);
+    assert.equal(piTui.stripTerminalSequences(context.state.callSummary), "✓ completed · All good. No issues found.");
+    assert.doesNotMatch(context.state.callSummary, /turns|lines|job-1/);
 
     // Expanded: the summary line plus the answer, never the raw snapshot.
     const expanded = tool.renderResult(result, { expanded: true, isPartial: false }, theme, renderCtx()).render(80);
@@ -147,7 +148,7 @@ test("task tools: a failed job also carries `error` on the snapshot itself, and 
     const collapsed = tool.renderResult(result, { expanded: false, isPartial: false }, theme, context).render(80);
     assert.equal(collapsed.length, 1, `${name}: a failure takes one row`);
     assert.match(collapsed[0], /worker exited with code 1/, `${name}: collapsed lost the error`);
-    assert.match(context.state.callSummary, /failed · job-1/);
+    assert.equal(piTui.stripTerminalSequences(context.state.callSummary), "✗ failed");
 
     const expanded = tool.renderResult(result, { expanded: true, isPartial: false }, theme, renderCtx()).render(80);
     const text = expanded.join("\n");
@@ -185,7 +186,8 @@ test("task tools: a running job's partial update lands on the call line, not a r
     const context = renderCtx(true);
     const rendered = tools.get(name).renderResult(result, { expanded: false, isPartial: true }, theme, context).render(80);
     assert.equal(rendered.length, 0, `${name}: a partial update takes no row`);
-    assert.match(context.state.callSummary, /turn 3/, `${name}: the tail lost the turn counter`);
+    assert.match(context.state.callSummary, /◐ running/, `${name}: the call must show its state`);
+    assert.doesNotMatch(context.state.callSummary, /turn 3|job-1/);
     assert.match(context.state.callSummary, /bash: npm test/, `${name}: the tail lost the current activity`);
   }
 });
@@ -228,7 +230,7 @@ test("task_status with no jobId puts a count on the call line and one row per jo
   const context = renderCtx();
   const collapsed = tools.get("task_status").renderResult(result, { expanded: false, isPartial: false }, theme, context).render(80);
   assert.equal(collapsed.length, 0);
-  assert.match(context.state.callSummary, /2 running, 1 completed/);
+  assert.equal(piTui.stripTerminalSequences(context.state.callSummary), "2 running, 1 completed");
 
   const expanded = tools.get("task_status").renderResult(result, { expanded: true, isPartial: false }, theme, renderCtx()).render(80);
   assert.equal(expanded.length, 3);

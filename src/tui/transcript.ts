@@ -11,6 +11,7 @@ import type { Component, Container, OverlayHandle, TUI } from "@earendil-works/p
 
 import { AssistantBlock } from "./assistant-block.js";
 import { UserBashBlock } from "./bash-block.js";
+import { floatingWindowOptions } from "../extensions/dispatch/floating-window.js";
 import { BlockInspectorOverlay, type InspectTarget } from "./buffer/inspector.js";
 import { fit, formatDuration, messageText, UserMessageBlock } from "./chrome.js";
 import { writeClipboardText } from "./clipboard.js";
@@ -151,7 +152,7 @@ export class Transcript {
       requestRender: () => this.tui.requestRender(),
       terminalRows: () => this.tui.terminal.rows,
     });
-    this.inspector = { handle: this.tui.showOverlay(overlay, { width: "88%", minWidth: 24, anchor: "center" }), overlay };
+    this.inspector = { handle: this.tui.showOverlay(overlay, floatingWindowOptions), overlay };
     this.tui.requestRender();
   }
 

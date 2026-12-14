@@ -271,7 +271,7 @@ test("TUI foreground budget (D96) hands back running jobs with autoWake, and Tas
     () => h.tools.get("task_cancel").execute("c1", { id: monId }, undefined, undefined, ctx),
     /monitor_stop/,
   );
-  assert.equal(statuses.get("tasks"), "◐ 2 tasks");
+  assert.equal(statuses.get("tasks"), "Tasks 2  ◐ 2");
   assert.equal(bridge.settleSources().length, 1);
   assert.equal(bridge.settleSources()[0].finiteWork().length, 1, "running non-persistent monitor counts as finite work");
 

@@ -155,7 +155,7 @@ test("bash: call line shows the first line in the tool-output tone, then a dim `
     theme,
     {},
   );
-  assert.equal(component.marker, "$", "tools/block.ts paints the `$` marker in bashMode");
+  assert.equal(component.marker, "$", "shell calls keep their own marker");
   const lines = component.render(120);
   assert.equal(lines.length, 1);
   assert.equal(strip(lines[0]), "npm test -- --watch · +2 lines");

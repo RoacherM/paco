@@ -175,6 +175,7 @@ function metaSummary(meta: BgMeta): DispatchItemSummary {
   const finishedAt = meta.finishedAt ?? (status === "running" ? undefined : Date.now());
   return {
     id: meta.id, kind: "bg", status, label: singleLine(meta.command, 80), active: detachedAlive, finite: !meta.isDaemon,
+    exitCode: meta.exitCode, stoppedBy: meta.stoppedBy,
     startedAt: meta.createdAtMs, ...(finishedAt === undefined ? {} : { finishedAt }),
     ...(meta.sessionId === undefined ? {} : { sessionId: meta.sessionId }),
   };
@@ -611,6 +612,7 @@ export class BgProcessRuntime {
     if (job !== undefined) {
       return {
         id, kind: "bg", status: job.status, label: singleLine(job.command, 80), active: job.status === "running", finite: !job.isDaemon,
+        exitCode: job.exitCode, stoppedBy: job.stoppedBy,
         startedAt: job.startedAt, ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
         ...(job.deadlineAt === undefined ? {} : { deadlineAt: job.deadlineAt }),
         ...(job.sessionId === undefined ? {} : { sessionId: job.sessionId }),

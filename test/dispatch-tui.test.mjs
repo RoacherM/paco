@@ -13,6 +13,7 @@ const plainTheme = {
   fg: (_tone, text) => text,
   bg: (_tone, text) => text,
   bold: (text) => text,
+  inverse: (text) => `<${text}>`,
 };
 
 function makeHarness(t, host = {}) {
@@ -204,9 +205,10 @@ test("/tasks and /board open the dual-tab 88% overlay, support Tab/Enter/Esc and
   assert.equal(h.overlay.options.overlayOptions.width, "88%");
 
   let rendered = h.overlay.component.render(90).join("\n");
-  assert.match(rendered, /Items \(2\)/);
+  assert.match(rendered, /Tasks \(2\)/);
   assert.match(rendered, /Board \(#1\)/);
-  assert.match(rendered, new RegExp(daemonId.slice(0, 12)));
+  assert.match(rendered, /◐ running.*echo boot-ok/);
+  assert.doesNotMatch(rendered, new RegExp(daemonId));
   assert.match(rendered, /mon_demo1/);
 
   // Press Enter on first item (daemon bg job) -> drills into detail view
@@ -218,7 +220,7 @@ test("/tasks and /board open the dual-tab 88% overlay, support Tab/Enter/Esc and
   // Press Esc -> returns to Items list (does NOT close overlay yet)
   h.overlay.component.handleInput("\x1b");
   rendered = h.overlay.component.render(90).join("\n");
-  assert.match(rendered, /Items \(2\)/);
+  assert.match(rendered, /Tasks \(2\)/);
 
   // Press Tab -> switches to Board tab
   h.overlay.component.handleInput("\t");
@@ -228,6 +230,7 @@ test("/tasks and /board open the dual-tab 88% overlay, support Tab/Enter/Esc and
 
   // Mouse click on Items tab (row y=1, x=4) -> switches back to Items tab, then click row y=4 (second item: mon_demo1)
   h.overlay.component.handleMouse({ type: "click", button: "left", x: 4, y: 1, screenX: 4, screenY: 1, width: 90, height: 24, shift: false, alt: false, ctrl: false });
+  assert.match(h.overlay.component.render(90)[4], /mon_demo1/);
   h.overlay.component.handleMouse({ type: "click", button: "left", x: 10, y: 4, screenX: 10, screenY: 4, width: 90, height: 24, shift: false, alt: false, ctrl: false });
   rendered = h.overlay.component.render(90).join("\n");
   assert.match(rendered, /listening on :4319/);
@@ -244,6 +247,117 @@ test("/tasks and /board open the dual-tab 88% overlay, support Tab/Enter/Esc and
   await directClosed;
 
   await h.tools.get("task_cancel").execute("c1", { id: daemonId }, undefined, undefined, h.ctx);
+});
+
+test("tasks uses the exit code, limits clicks to visible controls and closes the entire stack with ×", async (t) => {
+  const h = makeHarness(t);
+  const result = await h.tools.get("bash").execute("bad", { command: "echo expected-high; exit 1", mode: "background" }, undefined, undefined, h.ctx);
+  const id = result.details.dispatch.id;
+  await h.tools.get("task_wait").execute("wait", { ids: [id] }, undefined, undefined, h.ctx);
+  const open = (ref) => h.commands.get("tasks").handler(ref, h.ctx);
+  const frame = () => h.overlay.component.render(66);
+  const click = (x, y) => h.overlay.component.handleMouse({ type: "click", button: "left", x, y, width: 66 });
+  const key = (data) => h.overlay.component.handleInput(data);
+  const direct = open(id);
+  assert.match(frame()[0], /failed.*Esc close.*\[×\]/);
+  click(13, 1);
+  key("\t");
+  assert.match(frame().join("\n"), /exited with code 1/);
+  key("\x1b");
+  await direct;
+  const done = open("");
+  const list = frame().join("\n");
+  assert.match(list, /✗.*failed.*expected-high/);
+  assert.doesNotMatch(list, /✓/);
+  key("/");
+  for (const ch of "expected-high") { key(ch); frame(); }
+  assert.match(frame()[0], /Esc cancel/);
+  key("\r");
+  assert.match(frame()[0], /Esc back/);
+  const narrowTitle = () => h.overlay.component.render(47)[0];
+  assert.match(narrowTitle(), /✗ failed · exit 1.*Esc back \[×\]/);
+  key("/");
+  assert.match(narrowTitle(), /✗ failed · exit 1.*Esc cancel search \[×\]/);
+  key("\x1b");
+  click(frame()[0].indexOf("Esc"), 0);
+  assert.match(frame().join("\n"), /expected-high/);
+  key("\x1b");
+  key("\r");
+  click(frame()[0].indexOf("×"), 0);
+  await done;
+});
+
+test("resumed Tasks use the current branch, merge duplicate reports and never open a path supplied by history", async (t) => {
+  const h = makeHarness(t);
+  const job = { id: "job_01adf303", name: "saved", status: "completed", task: "check settings", result: "OLD ANSWER", sessionPath: import.meta.filename };
+  const entry = details => ({ type: "message", message: { role: "toolResult", toolName: "task", details } });
+  const restored = [{ type: "message", message: { role: "user", content: "not a task" } }, entry({ jobs: [{ job }] }), entry({ job: { ...job, result: "SAVED ANSWER" } })];
+  h.ctx.sessionManager.getBranch = () => restored;
+  for (const fn of h.handlers.get("session_tree")) await fn({}, h.ctx);
+  const done = h.commands.get("tasks").handler("", h.ctx);
+  const view = h.overlay.component;
+  const screen = () => view.render(80).join("\n");
+  assert.match(screen(), /Tasks \(1\)/);
+  assert.match(screen(), /check settings/);
+  view.handleInput("\r");
+  assert.match(screen(), /Live record unavailable/);
+  assert.match(screen(), /SAVED ANSWER/);
+  assert.doesNotMatch(screen(), /OLD ANSWER|dispatch-tui\.test\.mjs|session started|Pause follow/);
+  view.handleInput("\x1b");
+  view.handleInput("\x1b");
+  await done;
+  const direct = h.commands.get("tasks").handler("@saved", h.ctx);
+  assert.match(h.overlay.component.render(66).join("\n"), /SAVED ANSWER/);
+  h.overlay.component.handleInput("\x1b");
+  await direct;
+  h.ctx.sessionManager.getBranch = () => [];
+  for (const fn of h.handlers.get("session_tree")) await fn({}, h.ctx);
+  const empty = h.commands.get("tasks").handler("", h.ctx);
+  assert.match(h.overlay.component.render(66).join("\n"), /No tasks yet/);
+  h.overlay.component.handleInput("\x1b");
+  await empty;
+});
+
+test("saved background tasks use their own final notification, and old activity never looks live", async t => {
+  const h = makeHarness(t);
+  const first = { id: "job_abcd1234", status: "running", name: "check", task: "Report", startedAt: 1 };
+  const second = { ...first, id: "job_00001234", name: "other" };
+  const stale = { ...first, id: "job_99991234", name: "stale", parked: true };
+  h.ctx.sessionManager.getBranch = () => [
+    { type: "message", message: { role: "toolResult", toolName: "task", details: { jobs: [first, second, stale] } } },
+    { type: "custom_message", customType: "dispatch:notify", details: { keys: [first.id, second.id] },
+      content: `${first.id} (check) completed: READY\ntask_status({ id: "check" }) for the full result.\n\n${second.id} failed: OTHER JOB` },
+  ];
+  for (const fn of h.handlers.get("session_tree")) await fn({}, h.ctx);
+  const open = ref => h.commands.get("tasks").handler(ref, h.ctx);
+  const screen = () => h.overlay.component.render(90).join("\n");
+  for (const [ref, expected] of [["", /1 completed.*1 failed.*1 unavailable/], ["@check", /READY/], ["@stale", /unavailable/]]) {
+    const closed = open(ref);
+    assert.match(screen(), expected);
+    assert.doesNotMatch(screen(), /running|Waiting on the board|Pause follow|\d{6,}m/);
+    if (ref === "@check") assert.doesNotMatch(screen(), /OTHER JOB/);
+    h.overlay.component.handleInput("\x1b");
+    await closed;
+  }
+});
+
+test("another session's processes are absent from the task list, footer and direct log lookup", async t => {
+  const h = makeHarness(t, { ui: { status: items => items.length ? `Tasks ${items.length}` : undefined } });
+  const result = await h.tools.get("bash").execute("owner", { command: "echo FIRST-SESSION; exit 1", mode: "background" }, undefined, undefined, h.ctx);
+  const id = result.details.dispatch.id;
+  await h.tools.get("task_wait").execute("wait", { ids: [id] }, undefined, undefined, h.ctx);
+  assert.equal(h.statusCalls.at(-1).text, "Tasks 1");
+  h.ctx.sessionManager.getSessionId = () => "second";
+  for (const fn of h.handlers.get("session_tree")) await fn({}, h.ctx);
+  assert.equal(h.statusCalls.at(-1).text, undefined);
+  const done = h.commands.get("tasks").handler("", h.ctx);
+  const view = h.overlay.component;
+  assert.match(view.render(70).join("\n"), /No tasks yet/);
+  view.handleInput("\x1b");
+  await done;
+  await h.commands.get("tasks").handler(id, h.ctx);
+  assert.match(h.notices.at(-1).msg, /Unknown dispatch item/);
+  assert.equal(h.runtime.registry.resolve(id).id, id, "changing the view does not kill the original task");
 });
 
 test("createDispatchExtension validates agentsDirs eagerly and default renderers render cleanly", (t) => {
@@ -264,9 +378,18 @@ test("createDispatchExtension validates agentsDirs eagerly and default renderers
   assert.ok(taskTool.renderResult);
   const callView = taskTool.renderCall({ name: "reviewer", task: "audit changes" }, plainTheme, {}).render(80).join("\n");
   assert.match(callView, /task.*@reviewer audit changes/);
+  const render = (text, expanded) => taskTool.renderResult({ content: [{ type: "text", text }] }, { expanded }, plainTheme).render(80).map(line => line.trimEnd()).join("\n");
+  assert.match(render("one\ntwo\nthree\nfour", false), /three\n.*… \+1 lines/);
+  assert.match(render("one\ntwo\nthree\nfour", true), /three\n.*four/);
+  assert.equal(render("", false).trim(), "");
+  const timer = h.tools.get("timer");
+  const timerCall = args => timer.renderCall(args, plainTheme, {}).render(80).join("\n");
+  assert.match(timerCall({ delaySeconds: 30, prompt: "read log" }), /follow_up 30s read log/);
+  assert.match(timerCall({ kind: "schedule", cadence: "every:3m" }), /schedule every:3m/);
   const notifyView = h.notifyRenderer({ content: "[SYSTEM NOTIFICATION - NOT USER INPUT] Auto\njob_123 completed: ok" }, { expanded: false }, plainTheme).render(80).join("\n");
   assert.doesNotMatch(notifyView, /SYSTEM NOTIFICATION/);
-  assert.match(notifyView, /job_123 completed: ok/);
+  assert.match(notifyView, /✓ completed.*Details ›.*ok/);
+  assert.doesNotMatch(notifyView, /job_123/);
 });
 
 test("OSC 52, CSI, CR, C1, and bidi terminal escape sequences are stripped across /tasks detail, /board, and notifications", async (t) => {

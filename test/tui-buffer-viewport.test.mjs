@@ -363,7 +363,7 @@ test("inspector overlay: header, position footer, scrollbar, mouse wheel and the
     terminalRows: () => 20,
   });
   let frame = overlay.render(80).map(plain);
-  assert.match(frame[0], /^╭─ \$ npm test \(100 lines · exit 0\) ─+ \[× Esc\] ─╮$/);
+  assert.match(frame[0], /^╭─ \$ npm test \(100 lines · exit 0\) ─+ Esc close \[×\]─╮$/);
   assert.match(frame.at(-1), /NORMAL · L1–14\/100 \(0%\)/);
   assert.ok(frame.slice(1, -1).some((row) => row.endsWith("┃")), "a scrollbar thumb");
   const event = (type, extra) => ({ type, button: "none", x: 10, y: 5, screenX: 10, screenY: 5, width: 80, height: frame.length, shift: false, alt: false, ctrl: false, ...extra });
@@ -372,7 +372,27 @@ test("inspector overlay: header, position footer, scrollbar, mouse wheel and the
   assert.match(frame.at(-1), /L7–20\/100/);
   assert.deepEqual(overlay.handleMouse(event("click", { button: "left", x: 30, y: 3 })), { handled: true });
   assert.equal(closed, 0);
-  overlay.handleMouse(event("click", { button: "left", x: 74, y: 0 }));
+  overlay.handleMouse(event("click", { button: "left", x: 76, y: 0 }));
+  assert.equal(closed, 1);
+});
+
+test("floating window shows the active Escape action and × closes even a nested search", () => {
+  let closed = 0;
+  const child = { title: "输出", lines: ["needle"], text: "needle" };
+  const view = new BlockInspectorOverlay(theme, { title: "list", lines: ["item"], text: "", openLine: () => child }, {
+    close: () => { closed++; }, requestRender() {}, terminalRows: () => 20, copy: async () => {},
+  });
+  const header = () => plain(view.render(40)[0]);
+  assert.match(header(), /Esc close.*\[×\]/);
+  view.handleInput("\r");
+  assert.match(header(), /Esc back.*\[×\]/);
+  view.handleInput("/");
+  assert.match(header(), /Esc cancel/);
+  view.handleInput("\x1b");
+  assert.match(header(), /Esc back/);
+  view.handleInput("/");
+  const x = piTui.visibleWidth(header().split("×")[0]);
+  view.handleMouse({ type: "click", button: "left", x, y: 0, width: 40 });
   assert.equal(closed, 1);
 });
 

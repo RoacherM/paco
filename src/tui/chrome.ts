@@ -222,7 +222,7 @@ export class UserMessageBlock implements Component {
     const { shown, hidden } = this.expanded ? { shown: this.text, hidden: 0 } : collapseUserText(this.text);
     const lines = piTui.wrapTextWithAnsi(shown, bodyWidth);
     const rows = lines.map((text, index) => {
-      const prefix = index === 0 ? `${this.theme.fg("muted", GLYPHS.user)} ` : "  ";
+      const prefix = index === 0 ? `${this.theme.fg("accent", GLYPHS.user)} ` : "  ";
       const left = `  ${prefix}${this.theme.fg("userMessageText", text)}`;
       return index === 0 ? spread(left, `${clock}  `, width) : fit(left, width);
     });
@@ -506,7 +506,7 @@ export class PromptFrame implements Component {
     const maxRows = this.maxContentRows();
     const content = maxRows === undefined ? lines.slice(top + 1, bottom) : cropToCursor(lines.slice(top + 1, bottom), maxRows);
     content.forEach((line, index) => {
-      const prompt = index === 0 ? this.theme.fg("muted", "❯ ") : "  ";
+      const prompt = index === 0 ? `${this.theme.fg("accent", GLYPHS.user)} ` : "  ";
       const padded = line + " ".repeat(Math.max(0, inner - visibleWidth(line)));
       out.push(`${color("│")} ${prompt}${padded} ${color("│")}`);
     });
@@ -566,9 +566,15 @@ export function shortcutsBar(
 ): Component {
   const render = (width: number): string => {
     const { shortcuts, right } = state();
-    const left = shortcuts
-      .map(({ key, label }) => `${theme.bold(theme.fg("text", key))}${theme.fg("muted", `:${label}`)}`)
-      .join(theme.fg("dim", "  │  "));
+    const available = width - (right ? visibleWidth(right) + 1 : 0);
+    const separator = theme.fg("dim", "  │  ");
+    let left = "";
+    for (const { key, label } of shortcuts) {
+      const hint = `${theme.bold(theme.fg("text", key))}${theme.fg("muted", `:${label}`)}`;
+      const next = left ? left + separator + hint : hint;
+      if (visibleWidth(next) > available) break;
+      left = next;
+    }
     return right === "" ? fit(left, width) : spread(left, right, width);
   };
   return {

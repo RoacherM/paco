@@ -24,6 +24,7 @@ import { createStatusTools } from "./status-tools.js";
 import { createTaskTool, jobNotice } from "./task-tool.js";
 import { createTimerTool, TimerRuntime, timerNotice, type TimerItem } from "./timers.js";
 import { bindDispatchViews, defaultToolRenderers } from "./tui-views.js";
+import type { TaskPage } from "./task-window.js";
 import { DISPATCH_DEPTH_ENV, DISPATCH_IN_FLIGHT_TYPE, DISPATCH_INBOX_ENV, DISPATCH_TIMER_ENTRY, DispatchConfigError, type DispatchHostAdapter, type DispatchRole, type SettleSource, type TaskLifecycleEvent } from "./types.js";
 import { forkableBranch, inheritedModelReference, jobLabel, WorkerPool, type JobSnapshot } from "./worker-host.js";
 
@@ -91,6 +92,7 @@ export class DispatchRuntime {
   private readonly firedStalls = new Set<string>();
   private stallTimer: NodeJS.Timeout | undefined;
   private readonly uiListeners = new Set<() => void>();
+  openView: ((page: TaskPage) => void) | undefined;
   private readonly jobListeners = new Set<(job: JobSnapshot) => void>();
 
   constructor(readonly host: DispatchHostAdapter, readonly role: DispatchRole, readonly worker?: WorkerBridge) {
@@ -762,7 +764,7 @@ export class DispatchRuntime {
       this.drainHorizonAt = undefined;
       this.onSessionStart(ctx, reason);
     });
-    bindDispatchViews(pi, this);
+    this.openView = bindDispatchViews(pi, this);
     this.mountCompactionSnapshot(pi);
     pi.on("cache_warming_decision", (event, ctx) => {
       const sessionId = ctx?.sessionManager?.getSessionId?.() ?? this.gate.sessionId();

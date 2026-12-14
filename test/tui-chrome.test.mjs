@@ -67,6 +67,7 @@ test("user message block paints full width, keeps the time right, and wraps CJK 
   assert.ok(lines.length >= 5, "padding row, at least two wrapped rows, padding row");
   for (const line of lines) assert.equal(piTui.visibleWidth(line), 60);
   assert.match(plain(lines[1]), /^ {2}❯ 帮我看下/);
+  assert.ok(lines[1].includes(theme.fg("accent", "❯")));
   assert.match(plain(lines[1]), /5:10\s*PM {2}$/);
   assertFits(block);
 });
@@ -114,6 +115,7 @@ test("prompt frame draws rounded borders with the model label on the bottom righ
   editor.focused = true;
   const frame = new PromptFrame(theme, editor, () => "Grok 4.7 (high)", () => (text) => text);
   editor.setText("hello");
+  assert.ok(frame.render(60)[1].includes(theme.fg("accent", "❯")));
   const lines = frame.render(60).map(plain);
   assert.match(lines[0], /^╭─+╮$/);
   assert.match(lines[1], /^│ ❯ hello/);
@@ -180,6 +182,7 @@ test("prompt frame's handleMouse applies the same crop offset as render() at max
 test("shortcuts bar joins key:label pairs and keeps statuses right", () => {
   const bar = shortcutsBar(theme, () => ({ shortcuts: [{ key: "Esc", label: "stop" }, { key: "Ctrl+o", label: "tools" }], right: "mcp: 3" }));
   assert.match(plain(bar.render(60)[0]), /^Esc:stop {2}│ {2}Ctrl\+o:tools +mcp: 3$/);
+  assert.match(plain(bar.render(26)[0]), /^Esc:stop +mcp: 3$/, "drop a hint before cutting through its key");
   assertFits(bar);
 });
 

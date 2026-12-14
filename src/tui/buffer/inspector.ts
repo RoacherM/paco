@@ -2,14 +2,16 @@
 // long tool output to a few rows; clicking the `… N more lines` row opens this overlay with every
 // line, read-only. A frame (title, close button, scrollbar edge, footer) around a BufferViewport.
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
+import type { TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
+
+import { FloatingWindow, type WindowActions, type WindowContent } from "../../extensions/dispatch/floating-window.js";
 
 import { piTui } from "../pi-tui.js";
 import { scrollbar } from "./scrollbar.js";
 import { printable } from "./search.js";
 import { BufferViewport } from "./viewport.js";
 
-const { matchesKey, truncateToWidth, visibleWidth } = piTui;
+const { matchesKey } = piTui;
 
 /** What a block hands the inspector: the untruncated lines and how to label them. */
 export interface InspectTarget {
@@ -36,18 +38,9 @@ export interface InspectTarget {
   openLine?: (line: number) => InspectTarget | undefined;
 }
 
-export interface InspectorActions {
-  close(): void;
-  /** Copies `text`; rejects when the clipboard is unavailable. */
+export interface InspectorActions extends WindowActions {
   copy(text: string): Promise<void>;
-  requestRender(): void;
-  /** Terminal rows, read on every render so a resize resizes the overlay. */
-  terminalRows(): number;
 }
-
-// Share of the terminal's height the overlay may take (design: max height 82%).
-const MAX_HEIGHT_SHARE = 0.82;
-const CLOSE_LABEL = " [× Esc] ";
 const WHEEL_ROWS = 3;
 
 /** One page of the inspector: a list opens an item on top of itself, and Esc goes back. */
@@ -63,14 +56,11 @@ interface View {
   atEnd: boolean;
 }
 
-export class BlockInspectorOverlay implements Component {
+export class BlockInspectorOverlay extends FloatingWindow<InspectorActions> {
   private readonly views: View[] = [];
 
-  constructor(
-    private readonly theme: Theme,
-    target: InspectTarget,
-    private readonly actions: InspectorActions,
-  ) {
+  constructor(theme: Theme, target: InspectTarget, actions: InspectorActions) {
+    super(theme, actions);
     this.push(target);
   }
 
@@ -143,8 +133,16 @@ export class BlockInspectorOverlay implements Component {
     if (view.follow) view.atEnd = view.viewport.scrollTop >= view.viewport.maxScroll;
   }
 
-  handleInput(data: string): void {
-    if (piTui.isKeyRelease(data)) return;
+  protected escapeAction() {
+    const { prompt, pending } = this.viewport.navigation;
+    if (prompt?.kind === "/") return "cancel search" as const;
+    if (prompt || pending) return "cancel" as const;
+    return this.views.length > 1 ? "back" as const : "close" as const;
+  }
+
+  protected escape(): void { this.handleKey("\x1b"); }
+
+  protected key(data: string): void {
     const view = this.view;
     this.handleKey(data);
     if (this.views.includes(view)) this.noteScroll(view);
@@ -175,18 +173,13 @@ export class BlockInspectorOverlay implements Component {
     this.actions.requestRender();
   }
 
-  handleMouse(event: TuiMouseEvent): TuiMouseEventResult {
+  protected mouse(event: TuiMouseEvent): TuiMouseEventResult {
     if (event.type === "wheel") {
       this.viewport.wheel((event.wheelDelta ?? 1) * WHEEL_ROWS);
       this.noteScroll(this.view);
       return { handled: true, render: true };
     }
-    if (event.type === "click" && event.button === "left" && event.y === 0 && event.x >= event.width - visibleWidth(CLOSE_LABEL) - 2) {
-      this.close();
-      return { handled: true, render: true };
-    }
-    // Body rows start under the top border.
-    const line = event.type === "click" && event.button === "left" ? this.viewport.lineAtRow(event.y - 1) : undefined;
+    const line = this.viewport.lineAtRow(event.y);
     if (line !== undefined && this.target.openLine !== undefined) {
       this.open(line);
       return { handled: true, render: true };
@@ -195,30 +188,16 @@ export class BlockInspectorOverlay implements Component {
     return { handled: true };
   }
 
-  render(width: number): string[] {
+  protected content(inner: number, maxBody: number): WindowContent {
     const th = this.theme;
-    const inner = Math.max(1, width - 4);
-    const maxBody = Math.max(1, Math.floor(this.actions.terminalRows() * MAX_HEIGHT_SHARE) - 2);
     const bodyHeight = Math.max(1, Math.min(maxBody, this.viewport.measure(inner)));
     // The end is known only now (rows depend on the width): a following page is pinned to it here.
     if (this.view.atEnd) this.viewport.scrollTop = Number.MAX_SAFE_INTEGER;
     const body = this.viewport.render(inner, bodyHeight);
     // The right frame edge doubles as the scrollbar; a plain edge when everything fits.
     const bar = scrollbar(th, this.viewport.rowCount, bodyHeight, this.viewport.scrollTop, bodyHeight, { thumb: "accent", track: "borderMuted", fits: "borderAccent" });
-    const rows = body.map((row, index) => `${th.fg("borderAccent", "│")} ${truncateToWidth(row, inner, "…", true)} ${bar[index]}`);
-    return [this.topBorder(width), ...rows, this.bottomBorder(width)];
-  }
-
-  invalidate(): void {}
-
-  private topBorder(width: number): string {
-    const th = this.theme;
-    const close = th.fg("warning", CLOSE_LABEL);
-    const room = Math.max(0, width - 3 - visibleWidth(CLOSE_LABEL) - 2);
     const subtitle = this.target.subtitle === undefined ? "" : ` ${th.fg("muted", `(${this.target.subtitle})`)}`;
-    const title = truncateToWidth(` ${th.bold(th.fg("accent", this.target.title))}${subtitle} `, room, "…");
-    const fill = Math.max(0, width - 2 - visibleWidth(title) - visibleWidth(CLOSE_LABEL) - 2);
-    return `${th.fg("borderAccent", "╭─")}${title}${th.fg("borderAccent", "─".repeat(fill))}${close}${th.fg("borderAccent", "─╮")}`;
+    return { title: th.bold(th.fg("accent", this.target.title)) + subtitle, rows: body, edge: bar, position: this.positionLabel(), hints: this.keyHint() };
   }
 
   /** The position readout on the bottom border's left, or the prompt/status in its place. */
@@ -242,16 +221,6 @@ export class BlockInspectorOverlay implements Component {
     const action = this.target.edit !== undefined ? "e edit · " : this.target.openLine !== undefined ? "click/Enter open · " : "";
     const close = this.views.length > 1 ? "q back" : "q close";
     return `${action}j/k · gg/G · / search · :line · w wrap:${this.viewport.wrap ? "on" : "off"} · y copy · ${close}`;
-  }
-
-  private bottomBorder(width: number): string {
-    const th = this.theme;
-    const room = Math.max(0, width - 4);
-    const leftFitted = truncateToWidth(this.positionLabel(), room, "…");
-    const hintRoom = room - visibleWidth(leftFitted) - 2;
-    const right = hintRoom >= 12 ? ` ${th.fg("muted", truncateToWidth(this.keyHint(), hintRoom - 1, "…"))} ` : "";
-    const fill = Math.max(0, room - visibleWidth(leftFitted) - visibleWidth(right));
-    return `${th.fg("borderAccent", "╰─")}${leftFitted}${th.fg("borderAccent", "─".repeat(fill))}${right}${th.fg("borderAccent", "─╯")}`;
   }
 
   private yank(): void {
