@@ -548,6 +548,24 @@ test("image input, abort, malformed stream and context overflow retain Pi adapte
   assert.match(overflow.errorMessage, /context_length_exceeded/);
 });
 
+test("an inline key cannot go to a saved cycling list, but an explicit --models can select its provider", async (t) => {
+  const server = await serverFor(t);
+  const fixture = setup(t, server.baseUrl);
+  fixture.otherProvider(server.baseUrl);
+  writeFileSync(join(fixture.pacoHome, "state", "settings.json"), JSON.stringify({ enabledModels: ["other/echo"] }));
+  const args = ["--api-key", "test-explicit-key", ...printArgs];
+  await assert.rejects(cliRun(fixture, args), error => {
+    assert.match(error.stderr, /--api-key requires a model/);
+    assert.doesNotMatch(error.stderr, /test-explicit-key/);
+    assert.equal(error.stdout, "");
+    return true;
+  });
+  assert.deepEqual(server.state.requests.filter(request => !request.url.startsWith("/v1/models")), []);
+  await cliRun(fixture, ["--models", "other/echo", ...args]);
+  assert.equal(server.state.requests.at(-1).headers.authorization, "Bearer test-explicit-key");
+  for (const request of catalogRequests(server)) assert.equal(request.headers["x-api-key"], "magpie");
+});
+
 // Decision MG2: startup refreshes every registered provider, whichever one the run selects.
 test("another provider's run refreshes Magpie too, and its --api-key never reaches Magpie", async (t) => {
   const server = await serverFor(t);

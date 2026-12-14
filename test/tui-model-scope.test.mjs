@@ -327,6 +327,16 @@ test("/resume restores that session's unsaved scope after the new session enable
   assert.deepEqual(readSettings(f), defaultA);
 });
 
+test("the initial --resume picker retains the target's model with a cycling list alone", (t) => {
+  const f = fixture(t, defaultA, reasoning);
+  const seed = run(f, { args: ["--no-project", "--model", "paco-faux/thinker-b:low"], prompt: "PICK-OUTSIDE-SCOPE" });
+  assert.equal(seed.status, 0, seed.stderr);
+  const { resumed } = screen(f, [
+    ["waitFor", "PICK-OUTSIDE-SCOPE", { screen: true }], ["key", "enter"], ["waitFor", "Resumed session."], ["screen", "resumed"],
+  ], ["--resume", "--models", "paco-faux/thinker-a"]);
+  assert.match(resumed.join("\n"), /thinker-b \(low\)/);
+});
+
 test("the initial --resume picker still honors explicit --model and --thinking", (t) => {
   const f = fixture(t, defaultA, reasoning);
   const seed = run(f, { args: ["--no-project", "--model", "paco-faux/thinker-b:low"], prompt: "PICK-ME" });
@@ -355,10 +365,11 @@ function removableModel(t, settings) {
   const provider = join(f.root, "catalog.mjs");
   const register = new URL("./fixtures/faux-register.mjs", import.meta.url).href;
   writeFileSync(provider, `import { existsSync } from "node:fs";
+import { fauxAssistantMessage } from ${JSON.stringify(import.meta.resolve("@earendil-works/pi-ai"))};
 import { registerFaux } from ${JSON.stringify(register)};
 export default function (pi) {
   const models = existsSync(${JSON.stringify(flag)}) ? ["thinker-a"] : ["thinker-a", "thinker-b"];
-  registerFaux(pi, { models, reasoning: true, responses: [] });
+  registerFaux(pi, { models, reasoning: true, responses: [() => fauxAssistantMessage("OK")] });
 }`);
   writeFileSync(join(f.env.PACO_HOME, "paco.json"), JSON.stringify({ version: 1, extensions: [provider] }));
   return { f, expire: ["writeFile", { path: flag, content: "" }] };
@@ -401,6 +412,62 @@ function expiringProvider(t, settings) {
   writeFileSync(join(f.env.PACO_HOME, "paco.json"), JSON.stringify({ version: 1, extensions: [reasoning, reloadProvider] }));
   return f;
 }
+
+test("the startup --resume picker cannot turn a retired catalog entry into a custom model", (t) => {
+  const { f, expire } = removableModel(t, {});
+  const seed = run(f, { args: ["--no-project", "--model", "paco-faux/thinker-a"], prompt: "PICK-OLDER" });
+  assert.equal(seed.status, 0, seed.stderr);
+  const { resumed } = screen(f, [
+    ["waitFor", "PICK-OLDER", { screen: true }], expire, ["key", "enter"], ["waitFor", "Resumed session."], ["screen", "resumed"],
+  ], ["--resume", "--model", "paco-faux/thinker-b"]);
+  assert.match(resumed.join("\n"), /No default model set/);
+  assert.doesNotMatch(resumed.join("\n"), /Using custom model id|thinker-[ab] \(/);
+});
+
+test("the startup --resume picker cannot replace a lost --model with the target's own provider", (t) => {
+  const f = expiringProvider(t, {});
+  const seed = run(f, { args: ["--no-project", "--model", "paco-faux/thinker-b"], prompt: "PICK-THIS-HISTORY" });
+  assert.equal(seed.status, 0, seed.stderr);
+  const { resumed } = screen(f, [
+    ["waitFor", "PICK-THIS-HISTORY", { screen: true }], ["key", "enter"], ["waitFor", "Resumed session."],
+    ["type", "STAY-LOCAL"], ["key", "enter"], ["waitFor", { regex: "No default model set|Worked for" }], ["screen", "resumed"],
+  ], ["--resume", "--model", "selected/chosen"]);
+  const text = resumed.join("\n");
+  assert.match(text, /No default model set/);
+  assert.match(text, /❯ STAY-LOCAL/);
+  assert.doesNotMatch(text, /thinker-[ab] \(/);
+  assert.deepEqual(readSettings(f), {});
+});
+
+test("an unauthenticated --model still requires login after --resume and /new", (t) => {
+  const f = fixture(t, defaultA, reasoning);
+  const seed = run(f, { args: ["--no-project", "--model", "paco-faux/thinker-b:low"], prompt: "AUTH-HISTORY" });
+  assert.equal(seed.status, 0, seed.stderr);
+  const submit = [["type", "AUTH-DRAFT"], ["key", "enter"], ["waitFor", { regex: "No API key|Worked for" }]];
+  const { resumed, freshSession } = screen(f, [
+    ["waitFor", "AUTH-HISTORY", { screen: true }], ["key", "enter"], ["waitFor", "Resumed session."],
+    ...submit, ["screen", "resumed"], ["key", "ctrl+c"], ...fresh, ...submit, ["screen", "freshSession"],
+  ], ["--resume", "--model", "anthropic/claude-opus-5-5"]);
+  for (const lines of [resumed, freshSession]) {
+    assert.match(lines.join("\n"), /No API key found for anthropic/);
+    assert.doesNotMatch(lines.join("\n"), /Worked for|thinker-a \(/);
+  }
+});
+
+test("an explicit unauthenticated --model keeps the draft and never hands it to a default", (t) => {
+  for (const settings of [defaultA, {}]) {
+    const f = fixture(t, settings, reasoning);
+    const { blocked } = screen(f, [
+      ["type", "AUTH-DRAFT"], ["key", "enter"], ["waitFor", { regex: "No API key|Worked for|No default model set" }],
+      ["screen", "blocked"],
+    ], ["--model", "anthropic/claude-opus-5-5"]);
+    const text = blocked.join("\n");
+    assert.match(text, /No API key found for anthropic/);
+    assert.match(text, /❯ AUTH-DRAFT/);
+    assert.doesNotMatch(text, /Worked for|thinker-a \(|No default model set/);
+    assert.deepEqual(readSettings(f), settings);
+  }
+});
 
 test("/new uses the default outside the cycling list when the current subscription disappears", (t) => {
   const settings = { ...defaultA, enabledModels: ["paco-faux/thinker-b"] };

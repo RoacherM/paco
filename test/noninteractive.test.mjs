@@ -279,9 +279,10 @@ test("D86: active cancellation keeps text/JSON nonzero without labelling the mes
   }
 });
 
+const failedProvider = fileURLToPath(new URL("./fixtures/fail-provider-on-reload.mjs", import.meta.url));
+
 for (const operation of ["new_session", "switch_session", "fork"]) {
-  test(`D83: RPC ${operation} reports provider load failure once and clears stale diagnostics`, async (t) => {
-    const failedProvider = fileURLToPath(new URL("./fixtures/fail-provider-on-reload.mjs", import.meta.url));
+  test(`D83: RPC ${operation} blocks prompts on model loss, reports it once and clears stale diagnostics`, async (t) => {
     const f = fixture(t, [fauxEcho, failedProvider]);
     const seed = run(f, [...MODEL, "-p", "seed"]);
     assert.equal(seed.status, 0, seed.context);
@@ -294,6 +295,7 @@ for (const operation of ["new_session", "switch_session", "fork"]) {
       { send: { id: "before", type: "get_state" }, until: '"id":"before"' },
       { send: { id: "new", type: operation, ...replacement }, until: '"id":"new"' },
       { send: { id: "after", type: "get_state" }, until: '"id":"after"' },
+      { send: { id: "blocked", type: "prompt", message: "MUST-STAY-LOCAL" }, until: '"id":"blocked"' },
       { send: { id: "recover", type: "new_session" }, until: '"id":"recover"' },
       { send: { id: "recovered", type: "get_state" }, until: '"id":"recovered"' },
     ]);
@@ -302,16 +304,72 @@ for (const operation of ["new_session", "switch_session", "fork"]) {
     const records = result.stdout.trim().split("\n").map(line => JSON.parse(line));
     const state = id => records.find(record => record.id === id).data.model;
     assert.equal(state("before").provider, "selected");
-    assert.equal(state("after").provider, "paco-faux");
+    assert.equal(state("after").provider, "unknown");
+    assert.equal(records.find(record => record.id === "blocked").success, false);
+    assert.doesNotMatch(result.stdout, /MUST-STAY-LOCAL|"type":"agent_start"/);
     assert.equal(state("recovered").provider, "selected");
     assert.equal(records.find(record => record.id === "new").success, true);
     const notices = records.filter(record => record.type === "extension_ui_request" && record.method === "notify");
     assert.equal(notices.filter(record => record.message.includes("D83 provider reload failed")).length, 1, result.context);
     assert.ok(notices.some(record => record.notifyType === "error" && /Model "selected\/chosen" not found/.test(record.message)), result.context);
-    const afterRecovery = records.slice(records.findIndex(record => record.id === "after") + 1);
+    assert.equal(notices.filter(record => record.message.includes("No default model set")).length, 1);
+    const afterRecovery = records.slice(records.findIndex(record => record.id === "blocked") + 1);
     assert.ok(!afterRecovery.some(record => record.type === "extension_ui_request"), result.context);
   });
 }
+
+test("RPC new_session cannot use a saved list to replace a lost selection", async (t) => {
+  const f = fixture(t, [fauxEcho, failedProvider]);
+  const dir = join(f.home, ".paco", "state");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ enabledModels: ["selected/chosen", "paco-faux/echo"] }));
+  const result = await rpc(f, ["--no-project"], [
+    { send: { id: "before", type: "get_state" }, until: '"id":"before"' },
+    { send: { id: "new", type: "new_session" }, until: '"id":"new"' },
+    { send: { id: "denied", type: "prompt", message: "BLOCKED" }, until: '"id":"denied"' },
+  ]);
+  assert.equal(result.status, 0, result.context);
+  const records = result.stdout.trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(records.find(r => r.id === "before").data.model.provider, "selected");
+  assert.equal(records.find(r => r.id === "denied").success, false);
+  assert.doesNotMatch(result.stdout, /BLOCKED/);
+});
+
+test("RPC cannot replace an expired --models selection with the next matching provider", async (t) => {
+  const f = fixture(t, [fauxEcho, failedProvider]);
+  const result = await rpc(f, ["--no-project", "--models", "selected/chosen,paco-faux/echo"], [
+    { send: { id: "before", type: "get_state" }, until: '"id":"before"' },
+    { send: { id: "new", type: "new_session" }, until: '"id":"new"' },
+    { send: { id: "denied", type: "prompt", message: "BLOCKED" }, until: '"id":"denied"' },
+    { send: { id: "pick", type: "set_model", provider: "paco-faux", modelId: "echo" }, until: '"id":"pick"' },
+    { send: { id: "resend", type: "prompt", message: "MANUAL" }, until: '"type":"agent_end"' },
+  ]);
+  assert.equal(result.status, 0, result.context);
+  const records = result.stdout.trim().split("\n").map(line => JSON.parse(line));
+  const response = id => records.find(record => record.id === id);
+  assert.equal(response("before").data.model.provider, "selected");
+  assert.equal(response("denied").success, false);
+  assert.equal(response("pick").success, true);
+  assert.match(result.stdout, /ECHO:MANUAL/);
+  assert.doesNotMatch(result.stdout, /BLOCKED/);
+});
+
+test("RPC uses only the saved default outside the cycling list when the launch provider disappears", async (t) => {
+  const models = fileURLToPath(new URL("./fixtures/faux-two-models.mjs", import.meta.url));
+  const f = fixture(t, [models, failedProvider]);
+  const dir = join(f.home, ".paco", "state");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({
+    defaultProvider: "paco-faux", defaultModel: "model-b", enabledModels: ["paco-faux/model-a"],
+  }));
+  const result = await rpc(f, ["--no-project", "--model", "selected/chosen"], [
+    { send: { id: "new", type: "new_session" }, until: '"id":"new"' },
+    { send: { id: "send", type: "prompt", message: "default-only" }, until: '"type":"agent_end"' },
+  ]);
+  assert.equal(result.status, 0, result.context);
+  assert.match(result.stdout, /PICKED=model-b/);
+  assert.doesNotMatch(result.stdout, /PICKED=model-a|No default model set/);
+});
 
 function rpc(f, args, commands) {
   return new Promise((resolve) => {

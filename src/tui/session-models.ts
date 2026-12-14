@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { AgentSession, SessionManager, SessionStartEvent, parseArgs } from "@earendil-works/pi-coding-agent";
 
-import { modelChoiceRequired, modelKey, reconcileModel, rememberCustomModel } from "../model-availability.js";
+import { awaitingLogin, modelChoiceRequired, modelKey, reconcileModel, rememberCustomModel, rememberPendingLogin } from "../model-availability.js";
 import type { CommandHost } from "./command-host.js";
 import { applyScopeEdit, scopeEdit, type ScopeEdit, useCliScope } from "./model-scope.js";
 
@@ -19,7 +19,7 @@ export function opensResumePicker(args: SessionArgs): boolean {
 }
 
 export type SessionSelection = { edit?: ScopeEdit } & (
-  | { source: "launch" }
+  | { source: "launch"; target?: { id: string; thinkingLevel: AgentSession["thinkingLevel"] | undefined } }
   | { source: "current" | "custom"; id: string; thinkingLevel: AgentSession["thinkingLevel"] }
   | { source: "history" }
   | { source: "default" }
@@ -28,7 +28,7 @@ export type SessionSelection = { edit?: ScopeEdit } & (
 function newSelection(session: AgentSession, customId: string | undefined): SessionSelection {
   const model = session.model;
   if (modelChoiceRequired(session)) return { source: "default" };
-  if (!model || model.provider === "unknown") return { source: "launch" };
+  if (!model || model.provider === "unknown" || awaitingLogin(session, model)) return { source: "launch" };
   const id = modelKey(model);
   return { source: id === customId ? "custom" : "current", id, thinkingLevel: session.thinkingLevel };
 }
@@ -51,9 +51,22 @@ export class SessionModels {
   private active: AgentSession | undefined;
   private startupPicker: boolean;
   private customId: string | undefined;
+  private launch: SessionSelection = { source: "launch" };
 
   constructor(private readonly args: SessionArgs) {
     this.startupPicker = opensResumePicker(args);
+  }
+
+  /** RPC and the startup picker replay launch options. A previously catalogued ID must
+   * remain exact across refreshes, even when the original CLI argument was a pattern. */
+  rememberLaunch(session: AgentSession, thinkingLevel: AgentSession["thinkingLevel"] | undefined): void {
+    const model = session.model;
+    if (!model) return;
+    if (!session.modelRuntime.hasConfiguredAuth(model.provider)) {
+      rememberPendingLogin(session, model);
+    } else if (!this.customId) {
+      this.launch = { source: "launch", target: { id: modelKey(model), thinkingLevel } };
+    }
   }
 
   bind(session: AgentSession, selection: SessionSelection): void {
@@ -68,18 +81,24 @@ export class SessionModels {
     this.active = session;
   }
 
+  private rpcSelection(current: AgentSession, reason: SessionStartEvent["reason"]): SessionSelection {
+    // Without a process-level model override a new session inherits the current choice.
+    if (reason === "new" && !this.args.model && !this.args.models) return newSelection(current, this.customId);
+    return this.launch;
+  }
+
   /** Pi calls the factory only after accepting a switch and before replacing the active
    * session. Take its final selection by ID. The new provider catalog supplies the model. */
   next(manager: SessionManager, event?: SessionStartEvent): SessionSelection {
     const current = this.active;
-    // RPC session replacements keep the client's process-level launch options.
-    if (!current || !event || this.args.mode === "rpc") return { source: "launch" };
+    if (!current || !event) return this.launch;
+    if (this.args.mode === "rpc") return this.rpcSelection(current, event.reason);
     const edit = scopeEdit(current);
     if (edit !== undefined && current.sessionFile && existsSync(current.sessionFile)) this.edits.set(current.sessionFile, edit);
     // `paco --resume --model ...` opens its first picker as part of the launch.
     const fromPicker = this.startupPicker;
     this.startupPicker = false;
-    if (fromPicker && event.reason === "resume") return { source: "launch" };
+    if (fromPicker && event.reason === "resume") return this.launch;
     const selection = event.reason === "resume" || event.reason === "fork"
       ? branchSelection(manager, current, this.customId)
       : newSelection(current, this.customId);

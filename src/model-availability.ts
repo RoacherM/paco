@@ -25,12 +25,11 @@ export function defaultModelIssue(settings: SettingsManager): string {
 }
 
 /** Pi restores the branch and then the default by ID. Its last step would pick an unrelated
- * provider from the available list. Hide only that last choice during construction, while this
- * new runtime is private to the factory. The picker needs the full catalog immediately after. */
-export async function withDefaultOnly<T>(runtime: ModelRuntime, create: () => Promise<T>): Promise<T> {
+ * provider from the available list. Hide that choice during construction. After a failed
+ * launch override, Paco supplies the exact default itself and passes no restorable IDs. */
+export async function withDefaultOnly<T>(runtime: ModelRuntime, create: () => Promise<T>, restorable = runtime.getAvailableSnapshot()): Promise<T> {
   const { getModel, getAvailableSnapshot } = runtime;
-  const available = runtime.getAvailableSnapshot();
-  runtime.getModel = (provider, id) => available.find(model => model.provider === provider && model.id === id);
+  runtime.getModel = (provider, id) => restorable.find(model => model.provider === provider && model.id === id);
   runtime.getAvailableSnapshot = () => [];
   try {
     return await create();
@@ -41,6 +40,22 @@ export async function withDefaultOnly<T>(runtime: ModelRuntime, create: () => Pr
 }
 
 const needsChoice = new WeakSet<AgentSession>();
+const pendingLogin = new WeakMap<AgentSession, string>();
+
+/** Pi accepts --model before login. Let its auth check handle that selection until the
+ * user signs in or selects a different model. Only a previously usable model can expire. */
+export function rememberPendingLogin(session: AgentSession, model: ModelRef): void {
+  pendingLogin.set(session, modelKey(model));
+}
+
+export function awaitingLogin(session: AgentSession, model: ModelRef): boolean {
+  const id = pendingLogin.get(session);
+  if (!id) return false;
+  if (id === modelKey(model) && !session.modelRuntime.hasConfiguredAuth(model.provider)) return true;
+  pendingLogin.delete(session);
+  return false;
+}
+
 const customModels = new WeakSet<NonNullable<AgentSession["model"]>>();
 
 export function rememberCustomModel(model: NonNullable<AgentSession["model"]>): void {
@@ -74,7 +89,7 @@ export async function reconcileModel(session: AgentSession): Promise<string | un
   const current = session.model;
   if (!current || session.isStreaming) return undefined;
   if (current.provider === "unknown" && !modelChoiceRequired(session)) return undefined;
-  if (currentModelAvailable(session)) return undefined;
+  if (awaitingLogin(session, current) || currentModelAvailable(session)) return undefined;
   const preferred = availableDefault(session.settingsManager, session.modelRuntime);
   if (preferred) {
     await session.setModel(preferred);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
-import { availableDefault, currentModelAvailable, modelChoiceRequired, reconcileModel, rememberCustomModel, requireModelChoice, withDefaultOnly } from "../dist/model-availability.js";
+import { availableDefault, currentModelAvailable, modelChoiceRequired, reconcileModel, rememberCustomModel, rememberPendingLogin, requireModelChoice, withDefaultOnly } from "../dist/model-availability.js";
 
 const saved = { provider: "main", id: "default" };
 const other = { provider: "other", id: "default" };
@@ -69,6 +69,21 @@ test("a provider's custom ID works while its provider exists, and an active stre
   session.isStreaming = false;
   assert.match(await reconcileModel(session), /No default model set/);
   assert.equal(modelChoiceRequired(session), true);
+});
+
+test("an explicit model awaiting login becomes subject to the normal loss policy after login", async () => {
+  const session = sessionFor(other);
+  session.catalog.splice(0, 1, saved);
+  session.modelRuntime.hasConfiguredAuth = provider => session.catalog.some(model => model.provider === provider);
+  rememberPendingLogin(session, other);
+  assert.equal(await reconcileModel(session), undefined);
+  assert.equal(session.model, other);
+  session.catalog.push(other);
+  assert.equal(await reconcileModel(session), undefined);
+  assert.equal(session.model, other);
+  session.catalog.pop();
+  assert.equal(await reconcileModel(session), undefined);
+  assert.deepEqual(session.switches, [[saved, undefined]]);
 });
 
 test("a listed provider that has lost access can no longer serve its custom IDs", async () => {

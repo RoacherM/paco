@@ -405,9 +405,19 @@ type InitialModel = {
    * pattern:thinking shorthand) needs re-applying once the session has a real model attached
    * (main.js ~667's cliThinkingOverride/cliThinkingFromModel). */
   cliThinkingOverride?: boolean;
-  autoSelect?: "default-only";
+  autoSelect?: "default-only" | "none";
   diagnostics: Diagnostic[];
 };
+
+/** A failed launch override must not let Pi restore a different model from the target's history. */
+function lostLaunchModel(services: AgentSessionServices, scope: ModelScope, errors: Diagnostic[]): InitialModel {
+  const model = availableDefault(services.settingsManager, services.modelRuntime);
+  return {
+    options: { scopedModels: scope.scopedModels, ...(model ? { model } : {}) },
+    autoSelect: "none",
+    diagnostics: [...errors, ...scope.diagnostics],
+  };
+}
 
 /** The model half of Pi's buildSessionOptions, used only when launch flags apply. */
 function launchModel(
@@ -418,21 +428,19 @@ function launchModel(
 ): InitialModel {
   const { cli, diagnostics: cliDiagnostics } = resolveCliModelArgs(parsed, services);
   const { scopedModels } = scope;
-  const restore = !cli && sessionManager.buildSessionContext().messages.length > 0;
-  const restricted = restore || (!cli && launchNeedsDefault(parsed, services, scope));
+  if (cli?.error !== undefined) return lostLaunchModel(services, scope, cliDiagnostics);
+  const restricted = !cli && (sessionManager.buildSessionContext().messages.length > 0 || launchNeedsDefault(parsed, services, scope));
   const picked = restricted ? undefined : cli ?? pickScopedModel(scopedModels, services.settingsManager);
-  const initialModel = picked?.model;
-  const initialThinking = parsed.thinking ?? picked?.thinkingLevel;
   return {
-    options: {
-      ...(initialModel === undefined ? {} : { model: initialModel }),
-      ...(initialThinking === undefined ? {} : { thinkingLevel: initialThinking }),
-      ...(scopedModels.length > 0 ? { scopedModels } : {}),
-    },
+    options: modelOptions(scopedModels, picked?.model, parsed.thinking ?? picked?.thinkingLevel),
     cliThinkingOverride: parsed.thinking !== undefined || cli?.thinkingLevel !== undefined,
     ...(restricted ? { autoSelect: "default-only" } : {}),
     diagnostics: [...cliDiagnostics, ...scope.diagnostics],
   };
+}
+
+function modelOptions(scopedModels: ScopedModel[], model: AgentSession["model"], thinkingLevel: AgentSession["thinkingLevel"] | undefined) {
+  return { scopedModels, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) };
 }
 
 /** Resolve against the new catalog before Pi writes the initial model and level to the branch. */
@@ -445,7 +453,23 @@ async function resolveInitialModel(
   const scope = selection.edit === undefined
     ? await resolveScopedModels(parsed, services)
     : await resolveSavedScope(selection.edit ?? [], services.modelRuntime);
-  if (selection.source === "launch") return launchModel(parsed, services, sessionManager, scope);
+  if (selection.source === "launch") {
+    const target = selection.target;
+    // A cycling list alone never overrides the selected session's history.
+    if (!target || (!parsed.model && sessionManager.buildSessionContext().messages.length)) {
+      return launchModel(parsed, services, sessionManager, scope);
+    }
+    const model = services.modelRuntime.getAvailableSnapshot().find(candidate => modelKey(candidate) === target.id);
+    if (!model) {
+      const message = `Model "${target.id}" not found. Use --list-models to see available models.`;
+      return lostLaunchModel(services, scope, [{ type: "error", message }]);
+    }
+    return {
+      options: modelOptions(scope.scopedModels, model, target.thinkingLevel),
+      cliThinkingOverride: target.thinkingLevel !== undefined,
+      diagnostics: scope.diagnostics,
+    };
+  }
   const { scopedModels, diagnostics } = scope;
   if ("id" in selection) {
     const model = previousModel(parsed, services, selection);
@@ -484,7 +508,8 @@ function runtimeModelSelector(parsed: ParsedPiArgs) {
     }
     const initial = await resolveInitialModel(parsed, services, manager, selection);
     if (!binding && parsed.apiKey !== undefined) {
-      const provider = initial.options.model?.provider;
+      // Stored preferences and fallbacks are never authorization to forward a command-line key.
+      const provider = explicitLaunchModel(parsed, initial)?.provider;
       if (provider === undefined) {
         errors.push({ type: "error", message: "--api-key requires a model to be specified via --model, --provider/--model, or --models" });
       } else {
@@ -497,10 +522,15 @@ function runtimeModelSelector(parsed: ParsedPiArgs) {
   };
 }
 
+function explicitLaunchModel(parsed: ParsedPiArgs, initial: InitialModel) {
+  if (initial.autoSelect || !(parsed.model || parsed.models?.length)) return undefined;
+  return initial.options.model;
+}
+
 function finishModelSelection(session: AgentSession, initial: InitialModel, diagnostics: Diagnostic[]): void {
   const selected = session.model;
   if (!selected || selected.provider === "unknown") {
-    if (initial.autoSelect === "default-only") diagnostics.push({ type: "warning", message: requireModelChoice(session) });
+    if (initial.autoSelect) diagnostics.push({ type: "warning", message: requireModelChoice(session) });
     return;
   }
   // Re-apply CLI thinking after Pi clamps it to the selected model (main.js's cliThinkingOverride).
@@ -611,8 +641,13 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
       ...initial.options,
       ...toolOptions(parsed),
     });
-    const created = initial.autoSelect === "default-only" ? await withDefaultOnly(services.modelRuntime, create) : await create();
+    const created = initial.autoSelect
+      ? await withDefaultOnly(services.modelRuntime, create, initial.autoSelect === "none" ? [] : undefined)
+      : await create();
     models.bind(created.session, transition);
+    if (transition.source === "launch" && !transition.target && explicitLaunchModel(parsed, initial)) {
+      models.rememberLaunch(created.session, initial.options.thinkingLevel);
+    }
     finishModelSelection(created.session, initial, diagnostics);
     // No model at all (Pi's `unknown` placeholder) and nothing said why yet: a provider that is not
     // running may be the reason.
