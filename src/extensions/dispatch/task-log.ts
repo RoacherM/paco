@@ -24,7 +24,7 @@ export class TaskLog {
   private height = 1;
   // Keep the match number independent of the viewport and the line wrapping.
   private match = 0;
-  private note = "";
+  private copyNote: { text?: string } | undefined;
   private buttons: { start: number; end: number; run: () => void }[] = [];
 
   private follow: boolean | undefined;
@@ -38,10 +38,11 @@ export class TaskLog {
     this.prompt = undefined;
     this.finder.query = "";
     this.match = 0;
-    this.note = "";
+    this.copyNote = undefined;
   }
 
   scroll(delta: number): void {
+    this.copyNote = undefined;
     this.top = Math.max(0, Math.min(this.limit, this.top + delta));
     this.follow = delta > 0 && this.top === this.limit && !this.searching;
   }
@@ -65,9 +66,10 @@ export class TaskLog {
       if (matchesKey(data, "shift+enter")) return this.find("previous");
       const action = this.prompt.handleInput(data);
       if (action === "cancel") return this.cancelSearch();
+      if (action === "submit") return this.find("next");
+      if (this.finder.query === this.prompt.text) return;
       this.finder.query = this.prompt.text;
-      this.find(action === "submit" ? "next" : "first");
-      return;
+      return this.find("first");
     }
     const delta = movement(data, this.height);
     if (delta !== undefined) this.scroll(delta);
@@ -77,9 +79,12 @@ export class TaskLog {
 
   private yank(): void {
     if (!this.copy) return;
+    // A late clipboard reply must not replace a newer copy or the reader's current position.
+    const note: { text?: string } = {};
+    this.copyNote = note;
     void this.copy(this.text).then(
-      () => { this.note = "Copied"; },
-      (error: unknown) => { this.note = `Copy failed · ${taskText(String(error))}`; },
+      () => { note.text = "Copied"; },
+      (error: unknown) => { note.text = `Copy failed · ${taskText(String(error))}`; },
     ).finally(this.redraw);
   }
 
@@ -102,7 +107,10 @@ export class TaskLog {
       const count = total ? `${this.match + 1}/${total}` : "No matches";
       return `${theme.fg("muted", count)}  /${this.prompt.text}█`;
     }
-    if (mode === "live") add(this.follow ? "Pause follow" : "Follow", () => { this.follow = !this.follow; });
+    if (mode === "live") add(this.follow ? "Pause follow" : "Follow", () => {
+      this.copyNote = undefined;
+      this.follow = !this.follow;
+    });
     add("/ Search", () => this.startSearch());
     if (this.copy) add("y Copy", () => this.yank());
     return row;
@@ -118,7 +126,7 @@ export class TaskLog {
     const visible = this.lines.slice(this.top, this.top + this.height).map(line => this.finder.highlight(line, text => theme.inverse(text)));
     const rows = height > 1 ? [this.toolbar(theme, width, mode), ...visible] : visible;
     const range = `${Math.min(this.top + 1, this.lines.length)}–${this.top + visible.length}/${this.lines.length}`;
-    const position = theme.fg("muted", ` ${this.note || range} `);
+    const position = theme.fg("muted", ` ${this.copyNote?.text ?? range} `);
     const hints = this.prompt ? "Enter next · Shift+Enter previous" : "↑↓ scroll · G end · / search";
     return { rows, position, hints };
   }

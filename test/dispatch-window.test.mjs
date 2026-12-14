@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import xterm from "@xterm/headless";
+import { createPacoUiAdapter } from "../dist/extensions/dispatch-paco-ui.js";
+import { NotificationGate, NotificationLedger } from "../dist/extensions/dispatch/notify-ledger.js";
+import { timerNotice } from "../dist/extensions/dispatch/timers.js";
+import { mountRuntime } from "./helpers/dispatch-runtime.mjs";
 import { FloatingWindow } from "../dist/extensions/dispatch/floating-window.js";
 import { TaskLog } from "../dist/extensions/dispatch/task-log.js";
 import { TaskInventory } from "../dist/extensions/dispatch/task-inventory.js";
@@ -26,6 +31,9 @@ test("the shared frame translates only body cells, absorbs edge clicks and forge
   assert.equal(first, `│ ${"first".padEnd(36)} │`);
   assert.equal(last, `│ ${"last".padEnd(36)} │`);
   assert.equal(footer, `╰─ 1/2 ${"─".repeat(23)} y copy ─╯`);
+  const original = win.content();
+  win.content = () => ({ ...original, edge: [""] });
+  assert.equal(plain(win.render(40)[1]), `│ ${"first".padEnd(38)}`, "an empty custom edge still fills the frame");
   const hit = (x, y, extra) => win.handleMouse({ ...click(40, x, y), ...extra });
   for (const pt of [[1, 1], [38, 2], [2, 3], [2, -1], [2, 1, { button: "right" }], [2, 2, { type: "move" }]]) {
     assert.deepEqual(hit(...pt), { handled: true });
@@ -48,6 +56,62 @@ test("the shared frame translates only body cells, absorbs edge clicks and forge
     assert.equal(title.includes("← Esc back"), width >= 21);
     assert.ok(title.endsWith(width < 10 ? "[×]" : "[×]─╮"));
   }
+});
+
+test("a selection and a clipped label keep their own backgrounds up to the shared window border", async t => {
+  for (const appearance of ["light", "dark"]) {
+    const colors = createPacoTheme(appearance);
+    const items = ["short", "long".repeat(25), "clipped".repeat(12)].map((task, i) => ({ id: `job_${i}`, task, status: "completed" }));
+    const view = new TaskWindow(colors, { runtime: { host: {} }, list: () => items }, { kind: "items" }, { terminalRows: () => 30, requestRender() {} });
+    const term = new xterm.Terminal({ cols: 48, rows: 18, allowProposedApi: true });
+    t.after(() => term.dispose());
+    for (const selected of [3, 4]) {
+      if (selected === 4) view.handleInput("j");
+      const frame = view.render(48);
+      await new Promise(resolve => term.write(`\x1b[H${frame.join("\r\n")}`, resolve));
+      const bg = (x, y) => term.buffer.active.getLine(y).getCell(x).getBgColor();
+      const shell = bg(0, 2);
+      const highlight = bg(2, selected);
+      assert.notEqual(shell, highlight);
+      assert.match(plain(frame[4]), /…/);
+      for (const y of [3, 4, 5]) {
+        for (let x = 0; x < 48; x++) assert.equal(bg(x, y), y === selected && x >= 2 && x < 46 ? highlight : shell, `${appearance} at ${x},${y}`);
+      }
+    }
+  }
+});
+
+test("scrolling after either clipboard outcome restores the actual range, even for a late reply", async () => {
+  const text = ["first", "second", "third", "last"];
+  for (const outcome of ["ok", "denied"]) {
+    const log = new TaskLog(() => {}, async () => { if (outcome === "denied") throw new Error(outcome); });
+    const position = () => plain(log.show(theme, text, 48, 3, "finished").position).trim();
+    assert.equal(position(), "1–2/4");
+    log.key("y");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(position(), outcome === "ok" ? "Copied" : "Copy failed · Error: denied");
+    log.key("G");
+    assert.equal(position(), "3–4/4");
+    log.key("y");
+    log.scroll(-1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(position(), "2–3/4");
+  }
+});
+
+test("an ignored key or invalid paste keeps the selected search hit and viewport", () => {
+  const log = new TaskLog(() => {});
+  const frame = () => log.show(theme, ["hit A", "padding", "hit B", "last"], 40, 3, "live").rows.map(plain);
+  frame();
+  log.key("/");
+  log.key("hit");
+  log.key("\r");
+  for (const key of ["\x1b[B", "\t", "\x1b[A", "\x1b[200~bad\ninput\x1b[201~"]) {
+    log.key(key);
+    assert.deepEqual(frame(), ["2/2  /hit█", "hit B", "last"]);
+  }
+  log.key(" A");
+  assert.deepEqual(frame(), ["1/1  /hit A█", "hit A", "padding"]);
 });
 
 test("log navigation respects exact toolbar boundaries, first-line matches and the last page", () => {
@@ -137,7 +201,7 @@ test("a scoped collection keeps fallback rows, highlights only its selection and
 
 test("a pasted query and immediate Enter open only a matching task, even between frames", () => {
   const rows = [{ id: "job_a", status: "completed", name: "first" }, { id: "job_b", status: "failed", name: "第二个", error: "denied" }];
-  const runtime = { host: {}, registry: { resolve() { throw new Error("not live"); } } };
+  const runtime = { host: {}, gate: { sessionId: () => "test" }, registry: { listForSession: () => [] } };
   const view = new TaskWindow(theme, { runtime, list: () => rows, find: id => rows.find(row => row.id === id) }, { kind: "items" },
     { requestRender() {}, terminalRows: () => 26 });
   const frame = () => view.render(72).map(plain).join("\n");
@@ -214,6 +278,113 @@ test("display fields keep zero exits, counted states, waiting and queued summari
   assert.equal(taskSummary({ status: "completed", parked: true, result: "finished" }), "finished");
   assert.equal(taskName({ id: "job_a", agent: "reader" }), "reader");
   assert.equal(taskName({ id: "job_a" }), "job_a");
+});
+
+test("monitor timeout and flood are failures in the list and footer on either theme", () => {
+  const monitors = ["timed_out", "flooded"].map((status, i) => ({ id: `mon_${i}`, status, description: "watch", eventCount: 0 }));
+  for (const appearance of ["light", "dark"]) {
+    const colors = createPacoTheme(appearance);
+    const adapter = createPacoUiAdapter(() => ({ gate: { ctx: { ui: { theme: colors } } } }), { listMonitors: () => monitors });
+    const [expired, flooded] = adapter.extraItems();
+    assert.ok(expired.row(colors).includes(colors.fg("error", "✗ timed out")));
+    assert.ok(flooded.row(colors).includes(colors.fg("error", "✗ flooded")));
+    assert.ok(adapter.status([], 0).includes(colors.fg("error", "✗ 2")));
+  }
+});
+
+test("independent Pi counts an unread one-shot until acknowledgment without counting schedules or other sessions", async t => {
+  const { runtime, fake } = await mountRuntime(t);
+  fake.setIdle(false);
+  const updates = [];
+  fake.ctx.ui.setStatus = (name, value) => updates.push([name, value]);
+  const id = "tm_1234abcd";
+  const text = timerNotice({ id, kind: "follow_up", prompt: "review" });
+  runtime.ledger.put("tm_ffffffff", { text }, { originSessionId: "other" });
+  runtime.ledger.put(`${id}:123`, { text: `[schedule ${id} every:1h] review` });
+  runtime.ledger.put(id, { text });
+  assert.deepEqual(updates, [["tasks", "✓ 1"]]);
+  runtime.ledger.put("bg_00000111", { text: "bg_00000111 exited with code 2 after 3s: check" });
+  assert.deepEqual(updates.at(-1), ["tasks", "✓ 1 · ✗ 1"]);
+  runtime.ledger.collect(id);
+  assert.deepEqual(updates.at(-1), ["tasks", "✗ 1"]);
+});
+
+test("mixed ledger receipts keep separate links, even after long logs, with non-clickable in-flight footers", () => {
+  const bash = ["bg_11112222", "bg_11112222 exited with code 1 after 1s: check\nfirst\nsecond\nthird\n\n[board #90] from stdout\nFull log: /tmp/test"];
+  const job = ["job_00000001", "job_00000001 completed: ready"];
+  const board = ["board:owner:5", "[board #5] @peer: check this\nboard_read({ since: 4 }) for context."];
+  const timer = ["tm_1234abcd", "[timer tm_1234abcd] Follow-up you scheduled is due: check"];
+  for (const entries of [[job, board, timer], [board, job, timer], [bash, board, timer], [timer, board, bash]]) {
+    const ledger = new NotificationLedger({ gate: new NotificationGate(), footer: () => "In flight: build (running)" });
+    for (const [key, text] of entries) ledger.put(key, { text });
+    const message = ledger.buildPayload([...ledger.entries.values()]);
+    for (const expanded of [false, true]) {
+      const opened = [];
+      const notice = taskNotice(theme, message, expanded, { openView: page => opened.push(page) });
+      const rows = notice.render(100).map(plain);
+      const hit = text => {
+        const y = rows.findIndex(line => line.includes(text));
+        assert.notEqual(y, -1, text);
+        const at = opened.length;
+        notice.handleMouse(click(100, 5, y));
+        return opened[at];
+      };
+      assert.deepEqual(hit("[board #5]"), { kind: "board" });
+      assert.deepEqual(hit("board_read"), { kind: "board" });
+      assert.equal(hit("In flight:"), undefined);
+      assert.equal(hit("[timer ").id, timer[0]);
+      assert.equal(notice.handleMouse(click(100, 5, rows.length)), undefined);
+      const page = hit(entries.includes(job) ? "Details" : "Log ›");
+      assert.equal(page.id, entries.includes(job) ? job[0] : bash[0]);
+      assert.doesNotMatch(page.saved.result, /board #5|board_read|\[timer |In flight:/);
+      if (entries.includes(bash) && expanded) assert.equal(hit("[board #90]").id, bash[0]);
+    }
+  }
+});
+
+test("the compaction summary, stall, inbox and schedule have independent boundaries and ordinary output stays with its command", () => {
+  const job = "job_abcd1234";
+  const bg = "bg_aaaabbbb";
+  const texts = ["[dispatch] In flight after compaction: 1 job_* (build). task_status({}) lists them.",
+    `${bg} exited with code 0 after 8s: echo\n\n[board stall] stdout\n\n[inbox hooks] stdout\n\nIn flight: stdout\n\n${job} completed: stdout`,
+    "[board stall] Every live named peer is waiting.", "[inbox hooks] external event 42: hello", "[schedule tm_01234567 daily:10:00] check", `${job} completed: result`,
+    "job_aaaaaaaa completed: still just text"];
+  const keys = [bg, "stall:3:10", "inbox:42", "tm_01234567:421", job];
+  const clicks = [];
+  const view = taskNotice(theme, { content: texts.join("\n\n"), details: { keys } }, true, { openView: page => clicks.push(page) });
+  const hit = view.render(100).map((line, y) => {
+    const i = clicks.length;
+    view.handleMouse(click(100, 6, y));
+    return [plain(line).trim(), clicks[i]?.id ?? clicks[i]?.kind];
+  });
+  assert.deepEqual(hit.map(row => row[1]), [undefined, bg, bg, bg, bg, bg, "board", undefined, undefined, job, job]);
+  const last = taskNotice(theme, { content: `${job} completed: done\n\njob_aaaaaaaa completed: no key` }, true, { openView: page => clicks.push(page) });
+  last.handleMouse(click(100, 8, 1));
+  assert.equal(clicks.at(-1).id, job);
+});
+
+test("a key and its header must agree before ordinary text can become a link", () => {
+  const id = "bg_00112233";
+  const stdout = "[board #3] stdout";
+  const body = `${id} exited with code 1 after 3s: build\n\n${stdout}\n\n[board #4] @editor: ready`;
+  const opened = [];
+  const runtime = { openView: page => opened.push(page) };
+  const view = taskNotice(theme, { content: body, details: { keys: [id, "board:owner:4"] } }, true, runtime);
+  view.handleMouse(click(80, 3, 1));
+  assert.equal(opened[0].id, id);
+  assert.equal(opened[0].saved.result, stdout);
+  for (const key of ["board:4", "stall:3:10", "inbox:10"]) {
+    const content = `${id} exited with code 0 after 1s: build\n\nordinary output`;
+    const partial = taskNotice(theme, { content, details: { keys: [id, key] } }, true, runtime);
+    assert.equal(partial.handleMouse(click(80, 3, 1))?.handled, true);
+    assert.equal(opened.at(-1).saved.result, "ordinary output");
+  }
+  for (const [key, text] of [["board:4", "[board #3] wrong number"], ["stall:3:10", "ordinary text"], ["inbox:10", "[board stall] wrong type"], [id, "[inbox hooks] wrong type"]]) {
+    const notice = taskNotice(theme, { content: text, details: { keys: [key] } }, false, runtime);
+    assert.deepEqual(notice.render(80).map(line => plain(line).trim()), [text]);
+    assert.equal(notice.handleMouse(click(80, 3, 0)), undefined);
+  }
+  assert.deepEqual(taskNotice(theme, { content: "" }, false, runtime).render(80), []);
 });
 
 test("only a left click opens a matching notification, including Board and terminal stop reasons", () => {

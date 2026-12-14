@@ -11,6 +11,7 @@ export interface TaskState {
 
 export interface TaskRecord extends TaskState {
   id: string;
+  sessionId?: string;
   name?: string;
   agent?: string;
   label?: string;
@@ -38,6 +39,16 @@ function displayFields(item: Record<string, unknown>, id: string, status: string
   return record;
 }
 
+/** Registry summaries and worker reports name the same owner differently. */
+function withOwner(record: TaskRecord, item: Record<string, unknown>): TaskRecord | undefined {
+  for (const owner of [item.sessionId, item.originSessionId]) {
+    if (owner === undefined) continue;
+    if (typeof owner !== "string" || !owner || (record.sessionId !== undefined && owner !== record.sessionId)) return undefined;
+    record.sessionId = owner;
+  }
+  return record;
+}
+
 /** Accept the three shapes stored in tool history: registry rows, job reports and bash receipts. */
 export function taskRecord(raw: unknown): TaskRecord | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -46,7 +57,12 @@ export function taskRecord(raw: unknown): TaskRecord | undefined {
   const id = taskText(item.id);
   const status = taskText(item.status);
   if (!id || id !== item.id || !status) return undefined;
-  return displayFields(item, id, status);
+  return withOwner(displayFields(item, id, status), item);
+}
+
+/** Only the registry can confirm that work is still active. */
+export function archived(item: TaskRecord): TaskRecord {
+  return ["running", "queued", "pending"].includes(item.status) ? { ...item, status: "unavailable" } : item;
 }
 
 export function recordsFrom(raw: unknown): TaskRecord[] | undefined {
@@ -62,7 +78,7 @@ export function recordsFrom(raw: unknown): TaskRecord[] | undefined {
 }
 
 export function outcome(item: TaskState): string {
-  if (item.stoppedBy === "timeout") return "timed out";
+  if (item.stoppedBy === "timeout" || item.status === "timed_out") return "timed out";
   if (item.stoppedBy === "aborted") return "cancelled";
   if (item.status === "running" && item.parked) return "waiting";
   if (item.status !== "exited") return item.status;
@@ -71,14 +87,12 @@ export function outcome(item: TaskState): string {
 }
 
 export function statusStyle(status: string) {
-  switch (status) {
-    case "completed": case "fired": return { tone: "success", glyph: "✓" } as const;
-    case "failed": case "lost": case "timed out": return { tone: "error", glyph: "✗" } as const;
-    case "running": return { tone: "customMessageLabel", glyph: "◐" } as const;
-    case "waiting": case "pending": case "queued": return { tone: "warning", glyph: "◷" } as const;
-    case "partial": case "cancelled": case "stopped": return { tone: "warning", glyph: "–" } as const;
-    default: return { tone: "muted", glyph: "·" } as const;
-  }
+  if (["completed", "fired"].includes(status)) return { tone: "success", glyph: "✓" } as const;
+  if (["failed", "lost", "timed out", "flooded"].includes(status)) return { tone: "error", glyph: "✗" } as const;
+  if (status === "running") return { tone: "customMessageLabel", glyph: "◐" } as const;
+  if (["waiting", "pending", "queued"].includes(status)) return { tone: "warning", glyph: "◷" } as const;
+  if (["partial", "cancelled", "stopped"].includes(status)) return { tone: "warning", glyph: "–" } as const;
+  return { tone: "muted", glyph: "·" } as const;
 }
 
 export function statusLabel(theme: Theme, item: TaskState): string {

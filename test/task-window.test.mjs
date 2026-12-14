@@ -283,7 +283,7 @@ test("motion keys use the current page size and direction", () => {
 
 test("a short list preserves the clicked task and viewport across a drill-down, insertion, resize and tab switch", () => {
   const rows = Array.from({ length: 32 }, (_, i) => ({ ...job, id: `job_${i}`, name: `child-${i}`, task: '长'.repeat(70), result: `result ${i}` }));
-  const runtime = { host: {}, registry: { resolve() { throw new Error("not live"); } } };
+  const runtime = { host: {}, gate: { sessionId: () => "test" }, registry: { listForSession: () => [] } };
   let closes = 0;
   let renders = 0;
   const view = new TaskWindow(theme, { runtime, list: () => rows, find: id => rows.find(row => row.id === id) }, { kind: "items" },

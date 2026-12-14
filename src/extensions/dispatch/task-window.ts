@@ -2,11 +2,11 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 
 import { FloatingWindow, type WindowActions, type WindowContent } from "./floating-window.js";
-import type { TaskInventory } from "./task-inventory.js";
+import { isLocalRecord, type TaskInventory } from "./task-inventory.js";
 import { LinePrompt } from "./search.js";
 import { boardLines, itemDetailView, recordedDetail } from "./task-content.js";
 import { movement, TaskLog } from "./task-log.js";
-import { statusCounts, statusLabel, taskName, taskSummary, type TaskRecord } from "./task-state.js";
+import { archived, statusCounts, statusLabel, taskName, taskSummary, type TaskRecord } from "./task-state.js";
 
 type Collection = { kind: "items"; title?: string; items?: readonly TaskRecord[] };
 type Detail = { kind: "detail"; id: string; saved?: TaskRecord };
@@ -22,7 +22,8 @@ function taskRows(inventory: TaskInventory, scope: Collection, theme: Theme): Ro
   }
   if (!scope.items) return rows;
   const byId = new Map(rows.map(row => [row.item.id, row]));
-  return scope.items.map(item => byId.get(item.id) ?? { item });
+  return scope.items.filter(item => isLocalRecord(runtime, item))
+    .map(item => byId.get(item.id) ?? { item: archived(item) });
 }
 
 function elapsed(item: TaskRecord): string {
@@ -189,23 +190,25 @@ export class TaskWindow extends FloatingWindow {
       for (const [part, line] of lines(row).entries()) {
         const prefix = i === index && !part ? this.theme.fg("accent", "▸ ") : "  ";
         const fitted = truncateToWidth(prefix + line, width, "…", true);
-        body.push(i === index ? this.theme.bg("selectedBg", fitted) : fitted);
+        body.push(i === index ? this.background("selectedBg", fitted) : fitted);
         this.hits.push(row);
       }
     }
     return body.slice(0, this.height);
   }
 
+  private detailContent(page: Detail, log: TaskLog, width: number, height: number): WindowContent {
+    this.tabs = undefined;
+    const live = itemDetailView(this.theme, this.runtime, page.id);
+    this.liveDetail = live?.active ?? false;
+    const saved = page.saved && isLocalRecord(this.runtime, page.saved) ? page.saved : undefined;
+    const data = live ?? recordedDetail(this.theme, this.inventory.find(page.id) ?? saved ?? { id: page.id, status: "unavailable" });
+    const title = `${this.theme.bold(data.title)} · ${data.subtitle ?? ""}`;
+    return { title, compactTitle: data.subtitle, ...log.show(this.theme, data.lines, width, height, this.liveDetail ? "live" : "finished") };
+  }
+
   protected content(width: number, height: number): WindowContent {
-    if (this.detail) {
-      this.tabs = undefined;
-      const { page, log } = this.detail;
-      const live = itemDetailView(this.theme, this.runtime, page.id);
-      this.liveDetail = live?.active ?? false;
-      const data = live ?? recordedDetail(this.theme, this.inventory.find(page.id) ?? page.saved ?? { id: page.id, status: "unavailable" });
-      const title = `${this.theme.bold(data.title)} · ${data.subtitle ?? ""}`;
-      return { title, compactTitle: data.subtitle, ...log.show(this.theme, data.lines, width, height, this.liveDetail ? "live" : "finished") };
-    }
+    if (this.detail) return this.detailContent(this.detail.page, this.detail.log, width, height);
     const rows = taskRows(this.inventory, this.collection, this.theme);
     const tasks = ` Tasks (${rows.length}) `;
     const board = ` Board (#${this.runtime.board?.maxSeq() ?? 0}) `;

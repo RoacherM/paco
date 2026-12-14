@@ -55,6 +55,13 @@ export abstract class FloatingWindow<Actions extends WindowActions = WindowActio
     return { handled: true, render: true };
   }
 
+  /** Pi closes nested backgrounds with SGR 49 and resets all styles before an ellipsis. */
+  protected background(color: "customMessageBg" | "selectedBg", row: string): string {
+    const fill = this.theme.getBgAnsi?.(color) ?? "";
+    const painted = row.replaceAll("\x1b[0m", `\x1b[0m${fill}`).replaceAll("\x1b[49m", `\x1b[49m${fill}`);
+    return this.theme.bg(color, painted);
+  }
+
   render(width: number): string[] {
     const inner = Math.max(1, width - 4);
     const height = Math.max(1, Math.floor(this.actions.terminalRows() * 0.82) - 2);
@@ -68,7 +75,7 @@ export abstract class FloatingWindow<Actions extends WindowActions = WindowActio
     const right = room >= 12 ? ` ${this.theme.fg("muted", truncateToWidth(view.hints, room - 2, "…"))} ` : "";
     const bottom = border("╰─") + left + border("─".repeat(inner - visibleWidth(left) - visibleWidth(right))) + right + border("─╯");
     const frame = [this.topBorder(width, view), ...body, bottom];
-    return frame.map(row => this.theme.bg("customMessageBg", truncateToWidth(row, width, "", true)));
+    return frame.map(row => this.background("customMessageBg", truncateToWidth(row, width, "", true)));
   }
 
   private topBorder(width: number, view: WindowContent): string {

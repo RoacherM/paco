@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
 import type { BoardMessage } from "./protocol.js";
+import { resolvePrefix } from "./registry.js";
 import { singleLine } from "./result.js";
 import type { DispatchRuntime } from "./runtime.js";
-import { sanitizeDispatchLine, statusLabel, taskName, taskSummary, taskText, type TaskRecord } from "./task-state.js";
+import { archived, sanitizeDispatchLine, statusLabel, taskName, taskSummary, taskText, type TaskRecord } from "./task-state.js";
 import type { JobSnapshot } from "./worker-host.js";
 
 const RESULT_PREVIEW_CHARS = 500;
@@ -97,11 +98,15 @@ function jobDetail(theme: Theme, job: JobSnapshot) {
 
 export function liveItem(runtime: DispatchRuntime, ref: string) {
   if (!ref) return undefined;
+  // Reusing a name after a job settles is valid. Resolve it within this session first.
+  const items = runtime.registry.listForSession(runtime.gate.sessionId());
+  const named = items.findLast(item => item.name === ref);
+  if (named) return named;
   const extra = runtime.host.ui?.extraItems?.().find(candidate => candidate.id.startsWith(ref));
   if (extra) return extra;
-  let id: string;
-  try { id = runtime.registry.resolve(ref).id; } catch { return undefined; }
-  return runtime.registry.listForSession(runtime.gate.sessionId()).find(item => item.id === id);
+  let id: string | undefined;
+  try { id = resolvePrefix(items.map(item => item.id), ref); } catch { return undefined; }
+  return items.find(item => item.id === id);
 }
 
 export function itemDetailView(theme: Theme, runtime: DispatchRuntime, ref: string): { title: string; active: boolean; subtitle?: string | undefined; lines: readonly string[] } | undefined {
@@ -122,11 +127,12 @@ export function itemDetailView(theme: Theme, runtime: DispatchRuntime, ref: stri
 
 /** Only use the recorded text. Paths in an old transcript are never authority to read files. */
 export function recordedDetail(theme: Theme, item: TaskRecord) {
+  const record = archived(item);
   return {
     title: "Saved result",
-    subtitle: statusLabel(theme, item),
+    subtitle: record.status === "unavailable" ? theme.fg("muted", record.status) : statusLabel(theme, record),
     lines: [theme.bold(taskName(item)), taskText(item.id), theme.fg("warning", "Live record unavailable. Showing the saved result."),
-      ...String(item.error ?? item.result ?? item.currentActivity ?? "No output saved.").split("\n").map(sanitizeDispatchLine)],
+      ...(item.error || item.result || item.currentActivity || "No output saved.").split("\n").map(sanitizeDispatchLine)],
   };
 }
 
