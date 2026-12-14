@@ -55,6 +55,27 @@ test("-p ignores the project's .pi/settings.json: its sessionDir does not move t
   assert.equal(sessionFiles(join(f.home, ".paco", "state", "sessions")).length, 1, result.context);
 });
 
+test("bare messages, files and piped input cannot implicitly start a print run", (t) => {
+  const f = fixture(t);
+  for (const [args, input] of [[[], "DO-NOT-SEND"], [["-c", "hello"], ""], [["@missing"], ""], [["--mode", "text", "hello"], ""]]) {
+    const result = run(f, [...MODEL, ...args], input);
+    assert.equal(result.status, 2, result.context);
+    assert.equal(result.stdout, "", result.context);
+    assert.match(result.stderr, /paco -p/);
+    assert.doesNotMatch(result.stderr, /File not found|DO-NOT-SEND/);
+    assert.equal(existsSync(join(f.home, ".paco", "state")), false);
+  }
+  const piped = run(f, [...MODEL, "-p"], "hello");
+  assert.equal(piped.status, 0, piped.context);
+  assert.equal(piped.stdout, "ECHO:hello\n");
+  assert.equal(piped.stderr, "");
+  const resumed = run(f, [...MODEL, "-c", "--print", "update"]);
+  assert.equal(resumed.status, 0, resumed.context);
+  assert.equal(resumed.stdout, "ECHO:update\n");
+  assert.equal(resumed.stderr, "");
+  assert.equal(sessionFiles(join(f.home, ".paco", "state", "sessions")).length, 1);
+});
+
 test("piped stdin, @file text and the first message become one prompt; later messages follow", (t) => {
   const f = fixture(t);
   const file = join(f.project, "note.txt");
@@ -137,6 +158,8 @@ test("a startup warning is printed on stderr and the run goes on", (t) => {
   assert.match(result.stderr, /^Warning: No models match pattern "no-such-model-\*"$/m, result.context);
 });
 
+const outputArgs = (mode) => mode === "text" ? ["-p", "--mode", "text"] : ["--mode", "json"];
+
 // Dogfood D84: Pi's json mode exits 0 after a failed request; Paco exits 1, with
 // the same JSON lines and nothing on stderr. Only the final request counts, including after recovery.
 test("--mode json exits 1 when the final request failed, with the JSON lines unchanged and stderr empty", (t) => {
@@ -175,7 +198,7 @@ test("D85: an omitted overflow is still a failed request in text and JSON", (t) 
     for (const [prompts, status] of [
       [["overflow"], 1], [["ok", "overflow"], 1], [["overflow", "ok"], 0], [["empty"], 0],
     ]) {
-      const result = run(f, [...MODEL, "--no-session", "--mode", mode, ...prompts]);
+      const result = run(f, [...MODEL, "--no-session", ...outputArgs(mode), ...prompts]);
       assert.equal(result.status, status, result.context);
       if (mode === "text" && status === 1) {
         assert.equal(result.stdout, "", result.context);
@@ -204,7 +227,7 @@ test("D85: recovery failure stays failed, but a successful retry and optional co
     }));
     const prompt = `${scenario} ${"history ".repeat(100)}`;
     for (const mode of ["text", "json"]) {
-      const result = run(f, [...MODEL, "--no-session", "--mode", mode, prompt]);
+      const result = run(f, [...MODEL, "--no-session", ...outputArgs(mode), prompt]);
       assert.equal(result.status, status, `${scenario}: ${result.context}`);
       if (mode === "text") {
         assert.equal(result.stderr, status === 1 ? "400 context_length_exceeded\n" : "", result.context);
@@ -229,11 +252,11 @@ test("D85: intercepted input, terminating tools and replaced/reloaded sessions d
   const f = fixture(t, [fauxOverflow]);
   for (const mode of ["text", "json"]) {
     for (const prompts of [["handled"], ["tools"], ["replace"], ["overflow", "/fresh"], ["overflow", "/refresh", "ok"], ["overflow", "/fresh", "ok"]]) {
-      const result = run(f, [...MODEL, "--no-session", "--mode", mode, ...prompts]);
+      const result = run(f, [...MODEL, "--no-session", ...outputArgs(mode), ...prompts]);
       assert.equal(result.status, 0, `${prompts}: ${result.context}`);
       assert.equal(result.stderr, "", result.context);
     }
-    const result = run(f, [...MODEL, "--no-session", "--mode", mode, "ok", "/fresh", "overflow"]);
+    const result = run(f, [...MODEL, "--no-session", ...outputArgs(mode), "ok", "/fresh", "overflow"]);
     assert.equal(result.status, 1, result.context);
   }
 });
@@ -243,7 +266,7 @@ test("D86: active cancellation keeps text/JSON nonzero without labelling the mes
   const abort = fileURLToPath(new URL("./fixtures/abort-on-message-extension.mjs", import.meta.url));
   const f = fixture(t, [slow, abort]);
   for (const mode of ["text", "json"]) {
-    const result = run(f, ["--no-project", "--no-session", "--model", "paco-faux/slow", "--mode", mode, "hi"]);
+    const result = run(f, ["--no-project", "--no-session", "--model", "paco-faux/slow", ...outputArgs(mode), "hi"]);
     assert.equal(result.status, 1, result.context);
     if (mode === "text") {
       assert.equal(result.stderr, "Request was aborted\n", result.context);

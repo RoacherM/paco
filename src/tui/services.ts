@@ -121,13 +121,9 @@ function expandTilde(value: string): string {
  *   --provider, --model, --thinking, --continue/-c, --session, --session-id, --session-dir,
  *   --no-session, --fork, --name/-n, --models, --tools/-t, --exclude-tools/-xt, --no-tools/-nt,
  *   --no-builtin-tools/-nbt, --api-key, --offline, --resume (opens the same session selector
- *   `/resume` uses, once the TUI has started; see start.ts's `startupOptionsFromPiArgs` and
- *   session-commands.ts's `runResume`), and positional messages (sent as the first prompt once
- *   the TUI is up). `--verbose` and `@file` arguments are also supported, but not parsed here:
- *   `--verbose` is read by `createPacoRuntimeExtension` (../extensions/runtime.ts), which shows
- *   startup details as transcript notices on `session_start`; `@file` text is inlined into the
- *   first message by start.ts's `startupOptionsFromPiArgs` (../file-arguments.ts) before it ever
- *   reaches `createPacoRuntime`.
+ *   `/resume` uses, once the TUI has started). `--verbose` is read by `createPacoRuntimeExtension`
+ *   (../extensions/runtime.ts), which shows startup details on `session_start`. Only print and
+ *   JSON accept initial messages and `@file` input. The TUI always waits for a submission.
  *
  * Anything else Pi's parser can set is unsupported: this throws before the TUI starts rather
  * than silently dropping it.

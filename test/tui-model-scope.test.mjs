@@ -22,14 +22,14 @@ const fauxTwoModels = fileURLToPath(new URL("./fixtures/faux-two-models.mjs", im
 
 const reasoning = fileURLToPath(new URL("./fixtures/faux-reasoning-echo.mjs", import.meta.url));
 
-function fixture(t, settings, extension = fauxTwoModels) {
+function fixture(t, settings, extension = fauxTwoModels, ...extraExtensions) {
   const root = mkdtempSync(join(tmpdir(), "paco-model-scope-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const home = join(root, "home");
   const project = join(root, "project");
   mkdirSync(join(home, ".paco"), { recursive: true });
   mkdirSync(project, { recursive: true });
-  writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [extension] }));
+  writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [extension, ...extraExtensions] }));
   if (settings !== undefined) {
     mkdirSync(join(home, ".paco", "state"), { recursive: true });
     writeFileSync(join(home, ".paco", "state", "settings.json"), JSON.stringify(settings));
@@ -79,11 +79,11 @@ function readSettings(f) {
 test("/scoped-models in offline mode never requests a network refresh", async (t) => {
   const server = await startMagpieServer();
   t.after(() => server.close());
-  const f = fixture(t);
-  // host.ts registers Magpie, unlike the terminal-free runner. Wait for a real first turn
-  // before opening the editor so startup typeahead cannot consume the command.
+  // Only the CLI registers Magpie. Wait until it accepts commands, including on slow hosts.
+  const tuiReady = fileURLToPath(new URL("./fixtures/tui-ready.mjs", import.meta.url));
+  const f = fixture(t, undefined, fauxTwoModels, tuiReady);
   const tty = fileURLToPath(new URL("./fixtures/fake-tty.mjs", import.meta.url));
-  const child = spawn(process.execPath, ["--import", tty, cli, "--no-project", "--no-session", "xxx"], {
+  const child = spawn(process.execPath, ["--import", tty, cli, "--no-project", "--no-session"], {
     cwd: f.project, env: { ...f.env, PACO_TEST_MAGPIE_URL: server.baseUrl }, timeout: 15_000,
   });
   t.after(() => child.kill());
@@ -91,13 +91,13 @@ test("/scoped-models in offline mode never requests a network refresh", async (t
   let opened = false;
   for await (const data of child.stdout) {
     output += data;
-    if (!opened && output.includes("PICKED=model-")) {
+    if (!opened && output.includes("ready-startup")) {
       child.stdin.write("/scoped-models\r");
       opened = true;
     }
     if (output.includes("Model Configuration")) break;
   }
-  assert.match(output, /Model Configuration/);
+  assert.match(output, /ready-startup[\s\S]*Model Configuration/);
   assert.deepEqual(server.state.requests.map(r => r.url), []);
 });
 
@@ -432,12 +432,12 @@ test("/new leaves the session unselected with no default, including on another /
   assert.deepEqual(readSettings(f), settings);
 });
 
-test("blocked startup and submitted prompts stay in the editor without reaching another model", (t) => {
+test("a prompt entered with an unavailable default stays in the editor without reaching another model", (t) => {
   const f = fixture(t, { defaultProvider: "retired", defaultModel: "gone" });
   const { startup, after } = screen(f, [
-    ["waitFor", "UNSENT-DRAFT", { screen: true }], ["screen", "startup"],
+    ["type", "UNSENT-DRAFT"], ["waitFor", "UNSENT-DRAFT", { screen: true }], ["screen", "startup"],
     ["key", "enter"], ["waitFor", "Default model"], ["screen", "after"],
-  ], ["--no-session", "UNSENT-DRAFT"]);
+  ]);
   for (const lines of [startup, after]) {
     assert.match(lines.join("\n"), /Default model "retired\/gone" unavailable/);
     assert.match(lines.join("\n"), /UNSENT-DRAFT/);

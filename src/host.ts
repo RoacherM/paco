@@ -221,12 +221,7 @@ async function maybeAskProjectTrust(
   environment: NodeJS.ProcessEnv,
   cwd: string,
 ): Promise<void> {
-  const interactive = isInteractivePiRun(
-    args.passthrough,
-    process.stdin.isTTY === true,
-    process.stdout.isTTY === true,
-  );
-  if (!interactive || args.dryRun || args.noProject || args.projectTrustOverride !== undefined) {
+  if (args.noProject || args.projectTrustOverride !== undefined) {
     return;
   }
   const paths = resolvePacoPaths(environment);
@@ -241,7 +236,7 @@ async function maybeAskProjectTrust(
     paths.globalManifest,
   );
   if (!shouldAskProjectTrust({
-    interactive,
+    interactive: true,
     dryRun: args.dryRun,
     noProject: args.noProject,
     trustOverride: args.projectTrustOverride,
@@ -377,7 +372,10 @@ export async function runPaco(argv: readonly string[]): Promise<void> {
     process.stdout.write(renderHelp(extensionFlags), () => process.exit(0));
     return;
   }
-  await maybeAskProjectTrust(args, process.env, process.cwd());
+  const interactive = !args.dryRun && isInteractivePiRun(
+    args.passthrough, process.stdin.isTTY === true, process.stdout.isTTY === true,
+  );
+  if (interactive) await maybeAskProjectTrust(args, process.env, process.cwd());
   const prepared = prepareParsedPacoRun(args, process.env, process.cwd());
   const updateCheck = {
     pacoHome: prepared.pacoHome,
@@ -404,9 +402,8 @@ export async function runPaco(argv: readonly string[]): Promise<void> {
 
   process.env.PI_CODING_AGENT_DIR = prepared.agentDir;
   // Every interactive run takes Paco's own TUI; no environment switch.
-  // `--help` and `--list-models` are Paco's own too (above/below); print/json/rpc and non-TTY runs
-  // go through src/noninteractive.ts, and only `--export` is left to piMain.
-  if (isInteractivePiRun(args.passthrough, process.stdin.isTTY === true, process.stdout.isTTY === true)) {
+  // Print, JSON and RPC go through src/noninteractive.ts. Only `--export` is left to piMain.
+  if (interactive) {
     const tui = await import("./tui/start.js");
     // A failed startup (bind() rejecting) is reported here rather than by cli.ts, so it exits too.
     const code = await tui.runTuiV2(prepared, extensionFactories).catch((error: unknown) => reportRunFailure(error, rewritePiDiagnostics));

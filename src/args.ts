@@ -130,10 +130,10 @@ export const PACO_FLAG_TABLE: readonly FlagTableEntry[] = [
   { flags: ["-xt", "--exclude-tools"], arity: "value", handler: "forward", help: "-xt, --exclude-tools <names>    Comma-separated denylist of tool names to disable" },
   { flags: ["-nt", "--no-tools"], arity: "none", handler: "forward", help: "-nt, --no-tools                 Disable all tools by default" },
   { flags: ["-nbt", "--no-builtin-tools"], arity: "none", handler: "forward", help: "-nbt, --no-builtin-tools        Disable built-in tools but keep extension/custom tools" },
-  { flags: ["-p", "--print"], arity: "none", handler: "forward", help: "-p, --print                     Non-interactive mode: process prompt and exit" },
+  { flags: ["-p", "--print"], arity: "none", handler: "forward", help: "-p, --print                     Send text, @files or stdin, print the answer and exit" },
   { flags: ["--mode"], arity: "value", handler: "forward", help: "--mode <mode>                   Output mode: text (default), json, or rpc" },
   { flags: ["--list-models"], arity: "none", handler: "forward", help: "--list-models [search]          List available models (optional fuzzy search)" },
-  { flags: ["--export"], arity: "value", handler: "forward", help: "--export <file>                 Export session file to HTML and exit" },
+  { flags: ["--export"], arity: "value", handler: "forward", help: "--export <file> [output]        Export session file to HTML and exit" },
   { flags: ["--offline"], arity: "none", handler: "forward", help: "--offline                       Disable startup network operations" },
   { flags: ["--verbose"], arity: "none", handler: "forward", help: "--verbose                       Show startup details (resources, model, session)" },
   { flags: ["-a", "--approve"], arity: "none", handler: "approve", help: "-a, --approve                   Trust the discovered project configuration for this run" },
@@ -272,9 +272,8 @@ export function parsePacoArgs(argv: readonly string[]): PacoArgs {
 /**
  * Whether `flag` appears in `passthrough` before a `--` separator, not after it. Pi's own parseArgs
  * (cli/args.js) stops interpreting flags entirely at `--`, treating everything after it as positional
- * messages/`@file` arguments -- `paco -- --help` sends the literal text "--help" as a message, it
- * doesn't print help (bug 9). `passthrough` always contains the `--` token itself (parsePacoArgs,
- * above, pushes it through unchanged), so this only has to find that one marker.
+ * messages/`@file` arguments. `paco -p -- --help` sends the literal text "--help" (bug 9).
+ * `parsePacoArgs` preserves the separator.
  */
 export function passthroughHasFlag(passthrough: readonly string[], flag: string): boolean {
   const dashDashIndex = passthrough.indexOf("--");
@@ -319,13 +318,19 @@ export function renderHelp(extensionFlags: readonly ExtensionFlagLike[] = []): s
   return `paco - AI coding assistant with read, bash, edit, write tools
 
 Usage:
-  paco [options] [--] [@files...] [messages...]
+  paco [options]                                  Open an interactive session
+  paco -p [options] [--] [@files...] [messages...] Print the answer and exit
+  paco --mode json [options] [@files...] [messages...]
+  paco --mode rpc [options]
   paco <subcommand> [options]
 
-On a terminal:
-  paco                  Open an interactive session
-  paco "prompt"         Send the prompt and stay in the session
-  paco -p "prompt"      Print the answer and exit
+Examples:
+  paco -c                       Continue the most recent session
+  paco -r                       Choose a saved session
+  paco --session <id>           Resume the session shown on exit
+  paco -p "prompt"              Send a prompt without opening the TUI
+  paco -p @README.md "Summarize this file"
+  echo "prompt" | paco -p
 
 Subcommands:
   paco update [--self|--extensions|--models|--all] [<source>]     Update paco, extensions, or the model catalog

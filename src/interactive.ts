@@ -1,27 +1,33 @@
-// Whether this run would land in Pi's interactive mode, shared by the project-trust prompt
-// (src/trust-prompt.ts) and Paco's own TUI v2 gate (src/tui/start.ts). Kept dependency-free (only
-// Pi's parseArgs) so host.ts can import it without loading the rest of the TUI.
 import { parseArgs } from "@earendil-works/pi-coding-agent";
 
-// Paco's own `auth`/`config`/`install`/`remove`/`uninstall`/`update`/`list` subcommands
-// are routed by host.ts's `runPaco` before argv ever reaches this function,
-// so `piArgs` here never starts with one of them -- no carve-out needed.
+import { PacoArgumentError } from "./errors.js";
+import { sanitizeTerminalLine } from "./terminal-sanitize.js";
 
-/**
- * Pi's resolveAppMode (main.js): whether this run's `piArgs` would start Pi's interactive mode.
- * `--mode rpc`/`--mode json` win, then `-p` or a non-TTY stdin/stdout is print; anything else --
- * no `--mode` or `--mode text` -- is interactive (dogfood D53: `--mode text` on a terminal used to
- * reach Pi's own InteractiveMode through Pi's main()). `--help`, `--list-models` and `--export` are
- * handled before Pi picks a mode, so they never are. test/interactive.test.mjs checks this against
- * Pi's own resolveAppMode (docs/pi-internals.md `resolve-app-mode`).
- */
+const USAGE = 'Run paco to open a session or paco -p "prompt" to print a reply.';
+
+function validateInteractiveInput(parsed: ReturnType<typeof parseArgs>): void {
+  const error = parsed.diagnostics.find(diagnostic => diagnostic.type === "error");
+  if (error) throw new PacoArgumentError(error.message);
+  const file = parsed.fileArgs[0];
+  const argument = file === undefined ? parsed.messages[0] : `@${file}`;
+  if (argument !== undefined) {
+    throw new PacoArgumentError(`Unexpected argument ${JSON.stringify(sanitizeTerminalLine(argument))}.\n${USAGE}`);
+  }
+}
+
+/** Run once before project trust and assembly. Pi consumes option values, extension flags and
+ * `--` first, so a literal `-p` cannot enable sending. Export's output path is also positional. */
 export function isInteractivePiRun(
   piArgs: readonly string[],
   stdinIsTTY: boolean,
   stdoutIsTTY: boolean,
 ): boolean {
-  if (!stdinIsTTY || !stdoutIsTTY) return false;
   const parsed = parseArgs([...piArgs]);
+  if (parsed.help || parsed.listModels !== undefined || parsed.export !== undefined) return false;
   if (parsed.mode === "rpc" || parsed.mode === "json" || parsed.print) return false;
-  return !parsed.help && parsed.listModels === undefined && parsed.export === undefined;
+
+  validateInteractiveInput(parsed);
+  if (!stdinIsTTY) throw new PacoArgumentError(`Piped input requires -p.\n${USAGE}`);
+  if (!stdoutIsTTY) throw new PacoArgumentError(`Redirected output requires -p.\n${USAGE}`);
+  return true;
 }

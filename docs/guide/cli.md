@@ -14,16 +14,41 @@ paco --dry-run
 # 在终端里打开交互会话
 paco
 
-# 打开会话并发送第一条消息，收到回答后可以继续聊
-paco "解释这个项目的入口"
+# 继续当前目录最近的会话，或从列表中选择
+paco -c
+paco -r
 
-# 打印回答后退出。加 --no-session 可避免保存会话
-paco -p --no-session "解释这个项目的入口"
+# 发送消息，打印回答后退出
+paco -p "解释这个项目的入口"
+paco -p -c "继续刚才的检查"
+paco -p @README.md "总结安装步骤"
+git diff | paco -p "检查这些改动"
+
+# 程序调用
+paco --mode json -p "列出测试命令"
+paco --mode rpc
 ```
+
+在终端执行 `paco`、`paco -c` 或 `paco --model provider/id` 后，Paco 等你按 Enter 发送。命令行传入文本、`@file`、管道输入或重定向文本输出时，请用 `-p`（`--print`）。`paco "问题"`、`paco -c "问题"`、`paco @README.md` 和 `echo hi | paco` 都会以退出码 `2` 结束，不打开会话，也不调用模型。要发送以 `-` 开头的文本，可以用 `paco -p -- --help`。
+
+`--mode text` 只选择文本格式。`--mode json` 可独立使用，按行输出 JSON 事件。`--mode rpc` 通过标准输入和输出与客户端通信。`--export`、`--list-models` 和[管理命令](#子命令)保持各自的参数格式。
+
+## 恢复会话
+
+退出交互界面时，Paco 会在终端显示当前已保存会话的 ID 和一条可直接复制的命令。例如退出用 `--session-id demo` 创建的会话后，会看到
+
+```text
+Session ID  demo
+paco --session demo
+```
+
+`paco --session <id>` 精确打开指定会话。`paco -c` 继续当前目录最近的会话，`paco -r` 打开选择器。在会话中切换过 `/new`、`/resume` 或 `/fork` 后，以退出时的会话为准。自定义存储目录会随命令一起显示，单独打开的外部文件会使用绝对路径。
+
+空会话未写入磁盘，使用 `--no-session` 也不会保存。两种情况下都没有恢复提示。`-p` 默认保存会话，可以加 `--no-session` 关闭保存。文本、JSON 和 RPC 的输出都不会附加退出提示。
 
 ## 交互界面
 
-`paco` 唯一的交互入口是它自己按 grok-build 设计写的第 4 层界面。全屏布局、Paco 启动页、`/login`、`/logout`、`/model`、`/new`、`/resume`、`/compact`、`/reload`、`/trust`、对话和流式输出、工具调用、`!` bash、`--verbose` 启动提示、`@file` 首条消息、Esc 中止、Ctrl+C / Ctrl+D 退出、扩展的对话框和面板（`select`、`custom` 等）均已支持。不是内置命令、也没有扩展注册的 `/xxx` 会作为普通文字发给模型。`--print`、`--mode json/rpc`、`--export` 和其余非 TTY 运行不进入这个界面；`paco update/install/remove/uninstall/list/config/auth` 是 Paco 自己的子命令（见 [子命令](#子命令)）。
+打开 Paco 后，可用 `/login`、`/logout` 管理登录，`/model` 选择模型，`/new`、`/resume`、`/compact` 管理会话，`/reload`、`/trust` 管理配置。`!` 执行 Bash 命令。未知的 `/xxx` 会作为普通文字发给模型。按 Esc 中止当前请求，输入 `/quit` 或在空编辑器按 Ctrl+D 退出。
 
 交互启动时，Paco 启动页会直接显示 Paco 身份、Manifest 状态、核心 JSON 配置方法和 `/paco`、`/login` 等入口。Paco 发给模型的是它自己的基础 system prompt；每次 Agent 运行还会把同一份 runtime identity 注入模型上下文，告诉模型它运行在 Paco 中：当前 `PACO_HOME`/`stateDir`、Manifest 来源以及实际加载的 Rules、Skills 和 Extensions 都可核验，没有加载的资源目录不会被当成当前能力。
 
@@ -97,7 +122,7 @@ Paco 配置相关的参数：
 | `-v, --version` | 输出 Paco 版本 |
 | `-h, --help` | 只打印 Paco 自己的帮助 |
 
-其余模型、Session、工具、输出参数（`--provider`、`--model`、`--thinking`、`-c/--continue`、`--session*`、`-p/--print`、`--mode`、`--list-models`、`--export`、`--offline`、`--verbose` 等）的完整说明见 `paco --help`。`--verbose` 在交互界面里把启动信息（已加载的 Rules/Skills/Extensions 数量、当前模型、当前 Session）显示成对话区提示。`@file` 参数：文本文件原文内联进第一条消息，图片文件会读取为图片附件并附在首条消息中（同时保留路径提示），文件不存在会报错退出。`--session-dir` 没给时依次看 `PACO_SESSION_DIR` 环境变量、`~/.paco/state/settings.json` 里的 `sessionDir`。Paco 只读取 `PACO_*` 环境变量，不读取其他工具的环境变量；其他可用的变量有 `PACO_HOME`、`PACO_OFFLINE`、`PACO_DISABLE_UPDATE_CHECK`、`PACO_CACHE_RETENTION`、`PACO_OAUTH_CALLBACK_HOST`、`PACO_HYPERLINKS`、`PACO_IMAGE_PROTOCOL`、`PACO_TRUE_COLOR`、`PACO_TUI_ESC_TIMEOUT`、`PACO_CLIPBOARD_OSC52`、`PACO_CODEMODE_MAX_WORKERS`、`PACO_DISPATCH_INBOX`。
+其余模型、Session、工具、输出参数（`--provider`、`--model`、`--thinking`、`-c/--continue`、`--session*`、`-p/--print`、`--mode`、`--list-models`、`--export`、`--offline`、`--verbose` 等）的完整说明见 `paco --help`。`--verbose` 在交互界面里把启动信息（已加载的 Rules/Skills/Extensions 数量、当前模型、当前 Session）显示成对话区提示。`-p` 和 JSON 模式下，`@file` 将文本内容或图片附件放进第一条消息。文件不存在会报错退出。`--session-dir` 没给时依次看 `PACO_SESSION_DIR` 环境变量、`~/.paco/state/settings.json` 里的 `sessionDir`。Paco 只读取 `PACO_*` 环境变量，不读取其他工具的环境变量；其他可用的变量有 `PACO_HOME`、`PACO_OFFLINE`、`PACO_DISABLE_UPDATE_CHECK`、`PACO_CACHE_RETENTION`、`PACO_OAUTH_CALLBACK_HOST`、`PACO_HYPERLINKS`、`PACO_IMAGE_PROTOCOL`、`PACO_TRUE_COLOR`、`PACO_TUI_ESC_TIMEOUT`、`PACO_CLIPBOARD_OSC52`、`PACO_CODEMODE_MAX_WORKERS`、`PACO_DISPATCH_INBOX`。
 
 以下参数**不提供**：`--use-theme`、`--tui-mode`（界面已经是 grok 风格的单一全屏主题，由 Paco 管理）；`--extension`/`-e`、`--skill`、`--prompt-template`、`--theme`、`--system-prompt`、`--append-system-prompt` 及其 `--no-*` 形式（Rules/Extensions 只能通过 Manifest 声明；Skills 除 Manifest 声明外还会从固定目录自动发现，见 [配置](configuration.md#manifest)；这些 flag 都不提供，直接传入会报错并提示改用 `paco install`/编辑 Manifest）。
 

@@ -43,8 +43,8 @@ function runHarness(t, args, steps) {
 test("a --models scope warning shows in the transcript at startup, not on stderr", (t) => {
   // "nonexistent*" matches nothing (resolveModelScopeWithDiagnostics's own "no-match" diagnostic);
   // "echo" is the real, working faux model, so the run still starts up and answers normally.
-  const { status, stderr, marks } = runHarness(t, ["--no-project", "--models", "nonexistent*,echo", "hello"], [
-    ["waitReady"], ["waitFor", "ECHO:hello", { all: true }], ["mark", "afterStartup"],
+  const { status, stderr, marks } = runHarness(t, ["--no-project", "--models", "nonexistent*,echo"], [
+    ["waitReady"], ["type", "hello"], ["key", "enter"], ["waitFor", "ECHO:hello"], ["mark", "afterStartup"],
     ["key", "ctrl+d"],
   ]);
   assert.equal(status, 0, stderr);

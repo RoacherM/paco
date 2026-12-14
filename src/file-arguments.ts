@@ -1,6 +1,5 @@
 // `@file` arguments, mirroring Pi's processFileArguments/buildInitialMessage
-// (dist/cli/file-processor.js, dist/cli/initial-message.js -- neither is exported). Used by Paco's
-// TUI to build its initial message (src/tui/start.ts) and by print/json (src/noninteractive.ts).
+// (dist/cli/file-processor.js, dist/cli/initial-message.js). Only print and JSON read these files.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -28,9 +27,7 @@ export interface FileArgumentsResult {
   /** Absolute paths of image files among the arguments, in order (kept for callers that only
    * need the paths, and for test/file-arguments.test.mjs's existing assertions). */
   imagePaths: string[];
-  /** The same image files, read and base64-encoded, paired 1:1 with `imagePaths` -- attached to
-   * `session.prompt`'s `images` option by the TUI's initial-message flow (start.ts), matching how
-   * Pi's own buildInitialMessage/prepareInitialMessage pairs `fileImages` with `initialMessage`. */
+  /** Image data for the first prompt, in the same order as `imagePaths`. */
   images: ImageContent[];
 }
 
@@ -65,31 +62,19 @@ export async function processFileArguments(fileArgs: readonly string[], cwd: str
   return { text, imagePaths, images };
 }
 
-export interface TuiInitialMessages {
-  messages: string[];
-  /** Paired with `messages[0]` only, mirroring Pi's own buildInitialMessage (one `initialImages`
-   * array for the whole CLI invocation, attached to whichever text it produces). */
-  images: ImageContent[];
-}
-
-/**
- * Mirrors Pi's buildInitialMessage (dist/cli/initial-message.js): `@file` text is prepended to the
- * first plain-text message (only the first -- Pi's own semantics), so a lone `@file` with no other
- * message still becomes a usable prompt on its own.
- */
-export async function buildTuiInitialMessages(
+/** Pi's print runner pairs stdin, file text and all attachments with the first prompt only. */
+export async function buildPrintMessages(
   fileArgs: readonly string[],
-  messages: readonly string[],
+  prompts: readonly string[],
   cwd: string,
-): Promise<TuiInitialMessages> {
-  if (fileArgs.length === 0) {
-    return { messages: [...messages], images: [] };
-  }
+  stdin = "",
+): Promise<{ initialMessage?: string; initialImages?: ImageContent[]; messages: string[] }> {
   const { text, images } = await processFileArguments(fileArgs, cwd);
-  if (text.length === 0) {
-    // Every @file argument was empty and skipped (matches Pi: an empty fileText never gets pushed).
-    return { messages: [...messages], images: [] };
-  }
-  const [first, ...rest] = messages;
-  return { messages: [`${text}${first ?? ""}`, ...rest], images };
+  const [first = "", ...messages] = prompts;
+  const initialMessage = stdin + text + first;
+  return {
+    ...(initialMessage ? { initialMessage } : {}),
+    ...(images.length ? { initialImages: images } : {}),
+    messages,
+  };
 }

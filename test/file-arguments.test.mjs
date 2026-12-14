@@ -1,6 +1,6 @@
 // @file arguments: src/file-arguments.ts mirrors Pi's own
 // processFileArguments/buildInitialMessage (dist/cli/file-processor.js,
-// dist/cli/initial-message.js -- neither exported), used by the TUI's initial message.
+// dist/cli/initial-message.js -- neither exported), used by print and JSON.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { PacoArgumentError } from "../dist/errors.js";
-import { buildTuiInitialMessages, processFileArguments } from "../dist/file-arguments.js";
+import { buildPrintMessages, processFileArguments } from "../dist/file-arguments.js";
 
 const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -77,38 +77,35 @@ test("~ and relative paths both resolve", async (t) => {
   assert.match(fromHome.text, /<file name="[^"]*in-home\.txt">\nfrom home\n<\/file>/);
 });
 
-test("buildTuiInitialMessages prepends @file text to only the first message", async (t) => {
+test("buildPrintMessages prepends stdin and @file text to only the first message", async (t) => {
   const dir = tempDir(t);
   writeFileSync(join(dir, "a.txt"), "FILE-A");
-  const { messages, images } = await buildTuiInitialMessages(["a.txt"], ["first", "second"], dir);
-  assert.equal(messages.length, 2);
-  assert.match(messages[0], /FILE-A/);
-  assert.match(messages[0], /first$/);
-  assert.equal(messages[1], "second");
-  assert.deepEqual(images, []);
+  const { initialMessage, initialImages, messages } = await buildPrintMessages(["a.txt"], ["first", "second"], dir, "stdin");
+  assert.match(initialMessage, /^stdin<file .*FILE-A.*first$/s);
+  assert.deepEqual(messages, ["second"]);
+  assert.equal(initialImages, undefined);
 });
 
 test("a lone @file with no other message still becomes a usable prompt", async (t) => {
   const dir = tempDir(t);
   writeFileSync(join(dir, "solo.txt"), "SOLO-CONTENT");
-  const { messages } = await buildTuiInitialMessages(["solo.txt"], [], dir);
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /SOLO-CONTENT/);
+  const { initialMessage, messages } = await buildPrintMessages(["solo.txt"], [], dir);
+  assert.deepEqual(messages, []);
+  assert.match(initialMessage, /SOLO-CONTENT/);
 });
 
 test("no @file arguments leaves messages untouched", async (t) => {
   const dir = tempDir(t);
-  const { messages, images } = await buildTuiInitialMessages([], ["plain"], dir);
-  assert.deepEqual(messages, ["plain"]);
-  assert.deepEqual(images, []);
+  assert.deepEqual(await buildPrintMessages([], ["plain"], dir), { initialMessage: "plain", messages: [] });
+  assert.deepEqual(await buildPrintMessages([], [], dir), { messages: [] });
 });
 
 test("an @image argument is attached as image data, paired with the first message", async (t) => {
   const dir = tempDir(t);
   writeFileSync(join(dir, "pic.png"), ONE_PIXEL_PNG);
-  const { messages, images } = await buildTuiInitialMessages(["pic.png"], ["describe this"], dir);
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /describe this$/);
+  const { initialMessage, initialImages: images, messages } = await buildPrintMessages(["pic.png"], ["describe this"], dir);
+  assert.deepEqual(messages, []);
+  assert.match(initialMessage, /describe this$/);
   assert.equal(images.length, 1);
   assert.equal(images[0].type, "image");
   assert.equal(images[0].mimeType, "image/png");

@@ -1,11 +1,9 @@
-// print (`-p`, or no terminal), `--mode json` and `--mode rpc` on the SDK (decision N1,
-//): the same createPacoRuntime the TUI uses, handed to Pi's own
+// Explicit print (`-p`), JSON and RPC use the same createPacoRuntime as the TUI, handed to Pi's own
 // runPrintMode / runRpcMode. What Pi's main() does around them for these modes is done here, in
 // main.js's order, so the output stays what piMain printed.
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import type { ImageContent } from "@earendil-works/pi-ai";
 import {
   type AgentSessionRuntime,
   type InlineExtension,
@@ -16,7 +14,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import { PacoPreflightError } from "./errors.js";
-import { processFileArguments } from "./file-arguments.js";
+import { buildPrintMessages } from "./file-arguments.js";
 import { modelChoiceRequired } from "./model-availability.js";
 import type { PreparedPacoRun } from "./host.js";
 import { PROVIDER_LOGIN_HELP, rewritePiText } from "./pi-output.js";
@@ -61,24 +59,6 @@ function readPipedStdin(): Promise<string | undefined> {
     process.stdin.on("end", () => resolve(data.trim() || undefined));
     process.stdin.resume();
   });
-}
-
-/** main.js's prepareInitialMessage + cli/initial-message.js's buildInitialMessage: piped stdin,
- * `@file` text and the first message become one prompt; the other messages follow one by one. */
-async function prepareMessages(parsed: ParsedPiArgs, cwd: string): Promise<{
-  initialMessage: string | undefined;
-  initialImages: ImageContent[] | undefined;
-  messages: string[];
-}> {
-  const stdinContent = await readPipedStdin();
-  const files = parsed.fileArgs.length > 0 ? await processFileArguments(parsed.fileArgs, cwd) : undefined;
-  const [first, ...messages] = parsed.messages;
-  const parts = [stdinContent, files?.text, first].filter((part) => part !== undefined && part !== "");
-  return {
-    initialMessage: parts.length > 0 ? parts.join("") : undefined,
-    initialImages: files !== undefined && files.images.length > 0 ? files.images : undefined,
-    messages,
-  };
 }
 
 async function createRuntime(
@@ -141,7 +121,8 @@ async function runPrint(
   cwd: string,
   result: { outcome: ReturnType<typeof trackRequestOutcome>; isStdoutClosed: (() => boolean) | undefined },
 ): Promise<void> {
-  const prompts = await prepareMessages(parsed, cwd).catch((error: unknown) => {
+  const stdin = await readPipedStdin();
+  const prompts = await buildPrintMessages(parsed.fileArgs, parsed.messages, cwd, stdin).catch((error: unknown) => {
     if (error instanceof PacoPreflightError) exitWithError(`Error: ${error.message}`);
     throw error;
   });
@@ -152,12 +133,7 @@ async function runPrint(
     process.exitCode = 1;
     return;
   }
-  const exitCode = await runPrintMode(runtime, {
-    mode,
-    messages: prompts.messages,
-    ...(prompts.initialMessage === undefined ? {} : { initialMessage: prompts.initialMessage }),
-    ...(prompts.initialImages === undefined ? {} : { initialImages: prompts.initialImages }),
-  });
+  const exitCode = await runPrintMode(runtime, { mode, ...prompts });
   restoreStdout();
   if (exitCode !== 0) process.exitCode = exitCode;
   else if (result.isStdoutClosed?.() !== true) {

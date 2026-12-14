@@ -1,6 +1,6 @@
 // Bug 1: Pi CLI arguments were silently ignored on the TUI v2 SDK path
 // (src/tui/services.ts). These tests fail before the fix (extra tools stay enabled, --no-session
-// still writes a file, unsupported flags are dropped, the initial message is never sent) and pass
+// still writes a file, unsupported flags are dropped) and pass
 // after it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -109,10 +109,6 @@ for (const [flag, args] of [
   });
 }
 
-// @file arguments and --verbose are now supported on the TUI path; see
-// file-arguments.test.mjs for @file's own unit tests, and the harness tests below for both, driven
-// through the real start.ts/app.ts sequence.
-
 test("--resume no longer needs PACO_TUI=v2 and builds a session normally on the SDK path", (t) => {
   const f = fixture(t);
   const result = runSdkPath(f, { args: ["--no-project", "--resume"], prompt: "hi" });
@@ -175,40 +171,27 @@ function runHarness(t, extensions, args, steps) {
   return { ...parsed, text: `EXIT=${parsed.exit}\n${parsed.output}` };
 }
 
-test('paco "hello" sends it as the first prompt without any typing', (t) => {
-  const { text: out, marks } = runHarness(t, [fauxEcho], ["--no-project", "hello"], [
-    ["waitReady"], ["waitFor", "ECHO:hello", { all: true }], ["mark", "afterStartup"],
-    ["key", "ctrl+d"],
+test("opening the TUI with session options waits for the user to send the first prompt", (t) => {
+  const { exit, marks } = runHarness(t, [fauxEcho], ["--no-project", "-c", "--name", "hello"], [
+    ["waitReady"], ["mark", "opened"], ["type", "hello"], ["key", "enter"], ["waitFor", "ECHO:hello"],
+    ["mark", "sent"], ["key", "ctrl+d"],
   ]);
-  assert.match(marks.afterStartup, /ECHO:hello/);
-  assert.match(out, /EXIT=0/);
+  assert.doesNotMatch(marks.opened, /ECHO:/);
+  assert.match(marks.sent, /ECHO:hello/);
+  assert.equal(exit, 0);
 });
 
-test('paco @file.txt inlines the file into the first prompt', (t) => {
-  const root = mkdtempSync(join(tmpdir(), "paco-tui-file-arg-"));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-  const home = join(root, "home");
-  mkdirSync(join(home, ".paco"), { recursive: true });
-  writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [fauxEcho] }));
-  writeFileSync(join(root, "note.txt"), "the file's own content");
-  const result = spawnSync(process.execPath, [harnessPath], {
-    cwd: root,
-    env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      PACO_HOME: join(home, ".paco"),
-      PACO_OFFLINE: "1",
-      PACO_TUI_HARNESS: JSON.stringify({
-        args: ["--no-project", "@note.txt", "hello"],
-        steps: [["waitReady"], ["waitFor", { regex: "ECHO:.*note\\.txt.*the file's own content.*hello", flags: "s" }, { all: true }], ["mark", "afterStartup"], ["key", "ctrl+d"]],
-      }),
-    },
-    encoding: "utf8",
-    timeout: 60_000,
+test("paco -p @file.txt inlines the file into the first prompt on a terminal", (t) => {
+  const f = fixture(t);
+  const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+  const tty = fileURLToPath(new URL("./fixtures/fake-tty.mjs", import.meta.url));
+  writeFileSync(join(f.project, "note.txt"), "the file's own content");
+  const result = spawnSync(process.execPath, ["--import", tty, cli, "--no-project", "-p", "@note.txt", "hello"], {
+    cwd: f.project, env: f.env, encoding: "utf8", timeout: 15_000,
   });
   assert.equal(result.status, 0, result.stderr);
-  const parsed = JSON.parse(result.stdout);
-  assert.match(parsed.marks.afterStartup, /ECHO:.*note\.txt.*the file's own content.*hello/s);
+  assert.match(result.stdout, /^ECHO:.*note\.txt.*the file's own content.*hello\n$/s);
+  assert.equal(result.stderr, "");
 });
 
 test("paco --verbose shows loaded resources, model, and session as startup notices", (t) => {
@@ -222,36 +205,15 @@ test("paco --verbose shows loaded resources, model, and session as startup notic
   assert.match(out, /EXIT=0/);
 });
 
-// Bug 2: the initial-messages loop called submit(text), the same pipeline
-// Enter uses. submit() unconditionally clears the editor and history before doing anything else
-// (and would run Paco's own built-ins for e.g. `paco /new`), so a positional CLI message sent once
-// startup finished wiped out whatever the startup gate (submit()'s `!ready` branch) had just put
-// back into the editor for text typed before startup was ready. Pi's own interactive-mode.js
-// (~855-864) sends initial messages straight through session.prompt(), bypassing that pipeline
-// entirely; this cross-case (startup gate + initial message + typed text) fails before the fix
-// (the editor ends up empty) and passes after (the typed text survives, untouched).
-test("an initial CLI message does not wipe out text the startup gate had just restored to the editor", (t) => {
-  const { text: out } = runHarness(t, [fauxEcho, slowSessionStart], ["--no-project", "hello"], [
-    // No initial wait: submitted before the slow session_start (300ms) lets bind() finish, so the
-    // startup gate puts "typed-text" back in the editor instead of sending it.
-    ["type", "typed-text"], ["key", "enter"],
-    ["waitReady"], ["waitFor", "ECHO:hello", { all: true }], ["wait", 300],
-    ["detach"], // Ctrl+D would not quit: "typed-text" is still in the editor
+test("text submitted during startup stays in the editor until the user presses Enter again", (t) => {
+  const { marks, screens, exit } = runHarness(t, [fauxEcho, slowSessionStart], ["--no-project"], [
+    ["type", "typed-text"], ["key", "enter"], ["waitReady"], ["mark", "ready"], ["screen", "draft"],
+    ["key", "enter"], ["waitFor", "ECHO:typed-text"], ["key", "ctrl+d"],
   ]);
-  assert.match(out, /Startup is still in progress/);
-  // The initial message ("hello") was sent once startup finished...
-  assert.match(out, /ECHO:hello/);
-  // ...and "typed-text" was never itself submitted...
-  assert.doesNotMatch(out, /ECHO:typed-text/);
-  // ...and it's still sitting in the editor: it appears at least once (when the startup gate first
-  // restored it) and the editor is never redrawn empty afterward. pi-tui only re-emits the editor's
-  // box when its content actually changes, so a later redraw showing it empty -- "❯" immediately
-  // followed by run of spaces up to the border, not by more text -- is the bug's signature; its
-  // absence is what "still there" actually looks like in this incremental, cumulative capture.
-  // Ctrl+D only quits with an empty editor, so this run needs the timeout, like
-  // tui-startup-typeahead.test.mjs's own first test -- there is nothing to assert about EXIT.
-  assert.match(out, /❯ typed-text\s/);
-  assert.doesNotMatch(out, /❯ {2,}[│┃]/);
+  assert.match(marks.ready, /Startup is still in progress/);
+  assert.doesNotMatch(marks.ready, /ECHO:/);
+  assert.match(screens.draft.join("\n"), /❯ typed-text/);
+  assert.equal(exit, 0);
 });
 
 // Pi 1.0 (#10236): `--provider` without `--model` used to be ignored silently and the default model

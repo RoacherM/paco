@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { parseArgs } from "@earendil-works/pi-coding-agent";
-import { parsePacoArgs } from "../dist/args.js";
+import { parsePacoArgs, renderHelp } from "../dist/args.js";
 import { isInteractivePiRun } from "../dist/interactive.js";
 import { mainText, piResolveAppMode } from "./fixtures/pi-app-mode.mjs";
 
@@ -16,9 +16,10 @@ const fakeTty = fileURLToPath(new URL("./fixtures/fake-tty.mjs", import.meta.url
 
 test("interactive requires both stdin and stdout to be a TTY", () => {
   assert.equal(isInteractivePiRun([], true, true), true);
-  assert.equal(isInteractivePiRun([], false, true), false);
-  assert.equal(isInteractivePiRun([], true, false), false);
-  assert.equal(isInteractivePiRun([], false, false), false);
+  for (const [input, output] of [[false, true], [true, false], [false, false]]) {
+    assert.throws(() => isInteractivePiRun([], input, output), /-p/);
+    assert.equal(isInteractivePiRun(["-p"], input, output), false);
+  }
 });
 
 for (const flag of ["--print", "-p"]) {
@@ -33,9 +34,62 @@ test("a missing model option value cannot swallow -p and unexpectedly open the T
       assert.throws(() => parsePacoArgs([option, flag, "xxx"]), new RegExp(`${option} requires a value`));
     }
   }
-  assert.equal(isInteractivePiRun(parsePacoArgs(["xxx"]).passthrough, true, true), true);
   assert.equal(isInteractivePiRun(parsePacoArgs(["xxx", "-p"]).passthrough, true, true), false);
-  assert.equal(isInteractivePiRun(parsePacoArgs(["--", "-p"]).passthrough, true, true), true);
+});
+
+test("the CLI requires an explicit prompt mode regardless of the terminal or option order", () => {
+  const invalid = [["xxx"], [""], ["help"], ["updtae"], ["-c", "xxx"], ["-r", "xxx"], ["--session", "id", "xxx"],
+    ["--", "-p"], ["--", "@note.txt"], ["@note.txt"], ["xxx", "yyy"], ["--mode", "text", "xxx"], ["--model", "x", "xxx"]];
+  for (const argv of invalid) {
+    for (const tty of [true, false]) {
+      assert.throws(() => isInteractivePiRun(argv, tty, tty), /Unexpected argument .*paco -p/s, JSON.stringify(argv));
+    }
+  }
+  for (const argv of [["-c"], ["-r"], ["--session", "id"], ["--name", "-p"], ["--plugin-flag", "value"], ["--"], ["--model", "relay/id"]]) {
+    assert.equal(isInteractivePiRun(argv, true, true), true, JSON.stringify(argv));
+  }
+  for (const argv of [["-p", "--", "--help"], ["-p", "update"], ["-p", "-c", "xxx"], ["--print", "@note.txt"],
+    ["--mode", "json", "xxx"], ["--mode", "rpc"], ["--list-models", "xxx"], ["--export", "s.jsonl", "s.html"]]) {
+    for (const tty of [true, false]) assert.equal(isInteractivePiRun(argv, tty, tty), false, JSON.stringify(argv));
+  }
+});
+
+test("the input gate preserves Pi errors and safely identifies the first offending argument", () => {
+  assert.throws(() => isInteractivePiRun(["--mode", "typo", "hi"], true, true), /Invalid mode "typo"/);
+  assert.throws(() => isInteractivePiRun(["--mode"], true, true), /--mode requires text/);
+  assert.throws(() => isInteractivePiRun(["\u001b[2Jhello\nworld", "later"], true, true), /^PacoArgumentError: Unexpected argument "hello world"\./);
+  assert.throws(() => isInteractivePiRun(["@a.txt", "@b.txt"], true, true), /Unexpected argument "@a.txt"/);
+  assert.throws(() => isInteractivePiRun([], true, false), /Redirected output requires -p/);
+  assert.throws(() => isInteractivePiRun([], false, true), /Piped input requires -p/);
+});
+
+test("CLI help shows explicit prompt input and the exact session command", () => {
+  const help = renderHelp();
+  assert.match(help, /paco -p "prompt"/);
+  assert.match(help, /paco --session <id>/);
+  assert.match(help, /\| paco -p/);
+  assert.doesNotMatch(help, /paco "prompt"|paco \[options\] \[--\] \[@files/);
+});
+
+test("a bare CLI argument fails before project trust, file reads or loading providers", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "paco-cli-reject-"));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  const home = join(root, "home");
+  for (const dir of [home, root]) {
+    mkdirSync(join(dir, ".paco"), { recursive: true });
+    writeFileSync(join(dir, ".paco", "paco.json"), JSON.stringify({ version: 1 }));
+  }
+  for (const args of [["updtae"], ["-c", "hello"], ["@missing.txt"], ["--", "-p"]]) {
+    const run = spawnSync(process.execPath, ["--import", fakeTty, cli, ...args], {
+      cwd: root, encoding: "utf8", input: "\x04", timeout: 5000,
+      env: { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco"), PACO_OFFLINE: "1" },
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /Unexpected argument .*paco -p/s);
+    assert.doesNotMatch(run.stderr, /File not found|trust this project/i);
+    assert.equal(existsSync(join(home, ".paco", "state")), false);
+  }
 });
 
 for (const mode of ["json", "rpc"]) {
@@ -92,29 +146,37 @@ test("no source file reads PACO_TUI any more: the interactive/piMain split is th
 // Dogfood D53: `paco --mode text` on a terminal went through piMain into Pi's own InteractiveMode,
 // because this check treated any --mode as non-interactive while Pi's resolveAppMode only takes
 // rpc/json (or -p, or a non-TTY) out of interactive mode.
-test("--mode text on a terminal is interactive; with -p or a non-TTY it is print", () => {
+test("--mode text selects the format and still requires -p for prompts", () => {
   assert.equal(isInteractivePiRun(["--mode", "text"], true, true), true);
-  assert.equal(isInteractivePiRun(["--mode", "text", "hi"], true, true), true);
+  assert.throws(() => isInteractivePiRun(["--mode", "text", "hi"], true, true), /-p/);
   assert.equal(isInteractivePiRun(["--mode", "text", "-p", "hi"], true, true), false);
-  assert.equal(isInteractivePiRun(["--mode", "text"], false, true), false);
-  assert.equal(isInteractivePiRun(["--mode", "text"], true, false), false);
+  assert.throws(() => isInteractivePiRun(["--mode", "text"], false, true), /-p/);
+  assert.throws(() => isInteractivePiRun(["--mode", "text"], true, false), /-p/);
 });
 
-// Every run Pi would start its InteractiveMode for must take Paco's TUI instead (
-// M5), so this compares against Pi's own resolveAppMode (docs/pi-internals.md `resolve-app-mode`).
+// Compare valid invocations to Pi, and pin the cases where Paco refuses implicit input.
 // --help, --list-models and --export never reach a mode: Paco handles the first two itself and Pi's
 // main.js exits on --export before resolving one.
-test("isInteractivePiRun agrees with Pi's own resolveAppMode for every mode/print/TTY combination", () => {
+test("isInteractivePiRun agrees with Pi's resolveAppMode for all supported invocations", () => {
   const argvs = [
-    [], ["hi"], ["-p"], ["-p", "hi"], ["--print", "hi"],
+    [], ["hi"], ["-p"], ["-p", "hi"], ["--print", "hi"], ["--mode", "bogus"], ["--mode"],
     ["--mode", "text"], ["--mode", "json"], ["--mode", "rpc"],
     ["--mode", "text", "-p", "hi"], ["--mode", "json", "-p", "hi"], ["--mode", "rpc", "-p"],
-    ["--mode", "bogus"], ["--mode"], ["--model", "a/b", "--mode", "text", "hi"],
+    ["--model", "a/b", "--mode", "text", "hi"],
     ["--help"], ["--list-models"], ["--export", "s.jsonl"], ["--mode", "text", "--help"],
   ];
   for (const argv of argvs) {
     for (const [stdinIsTTY, stdoutIsTTY] of [[true, true], [true, false], [false, true], [false, false]]) {
       const parsed = parseArgs([...argv]);
+      if (parsed.diagnostics.some(diagnostic => diagnostic.type === "error")) {
+        assert.throws(() => isInteractivePiRun(argv, stdinIsTTY, stdoutIsTTY), /mode/);
+        continue;
+      }
+      const implicitText = !parsed.print && (!parsed.mode || parsed.mode === "text") && !parsed.help && !parsed.export && !parsed.listModels;
+      if (implicitText && (parsed.messages.length || !stdinIsTTY || !stdoutIsTTY)) {
+        assert.throws(() => isInteractivePiRun(argv, stdinIsTTY, stdoutIsTTY), /-p/);
+        continue;
+      }
       const piInteractive = piResolveAppMode(parsed, stdinIsTTY, stdoutIsTTY) === "interactive" &&
         !parsed.help && parsed.listModels === undefined && parsed.export === undefined;
       assert.equal(isInteractivePiRun(argv, stdinIsTTY, stdoutIsTTY), piInteractive, `${JSON.stringify(argv)} stdin=${stdinIsTTY} stdout=${stdoutIsTTY}`);

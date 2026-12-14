@@ -6,7 +6,7 @@
 // Driven through the real app via the harness; the harness's marks are cumulative, so a mark's
 // own contribution is sliced out with since().
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -32,7 +32,7 @@ const since = (earlierMark, laterMark) => laterMark.slice(earlierMark.length);
 // right end. The editor's own row for the same chips has no clock.
 const sentMessage = (...numbers) => new RegExp(`❯ ${numbers.map((n) => `\\[Image #${n}\\]`).join(" ?")}\\s+\\d+:\\d\\d [AP]M`);
 
-function setup(t, extensions, settings, clipboardBytes = ONE_PIXEL_PNG) {
+function setup(t, extensions, settings, clipboardBytes = ONE_PIXEL_PNG, seedImagePrompt) {
   const root = mkdtempSync(join(tmpdir(), "paco-tui-image-numbering-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const home = join(root, "home");
@@ -52,6 +52,14 @@ function setup(t, extensions, settings, clipboardBytes = ONE_PIXEL_PNG) {
     PACO_OFFLINE: "1",
     PACO_TEST_CLIPBOARD_FILE: clipboardFile,
   };
+  if (seedImagePrompt) {
+    const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+    const seed = spawnSync(process.execPath, [cli, "--no-project", "-p", "@pic.png", seedImagePrompt], {
+      cwd: root, env, input: "", encoding: "utf8", timeout: 15_000,
+    });
+    assert.equal(seed.status, 0, seed.stderr);
+    assert.match(seed.stdout, /IMAGES:1/);
+  }
   // Asynchronous, so the app-driven tests below can run side by side.
   return async (steps, args) => {
     const child = spawn(process.execPath, [harness], {
@@ -310,14 +318,14 @@ describe("image numbering", { concurrency: Math.min(8, Math.max(2, availablePara
     assert.match(since(marks.afterCompaction, marks.chip3), /\[Image #3\]/);
   });
 
-  test("an @image argument shows as [Image] without a number: the first pasted image is #1", async (t) => {
-    const run = setup(t, [ECHO_IMAGES]);
+  test("a resumed -p @image shows as [Image] without a number: the first pasted image is #1", async (t) => {
+    const run = setup(t, [ECHO_IMAGES], undefined, ONE_PIXEL_PNG, "describe it");
     const { marks } = await run([
-      ["waitReady"], settled, ["mark", "started"], // the command line's message was answered
+      ["waitReady"], ["mark", "started"],
       ["key", "ctrl+v"], pasted, ["mark", "chip"],
       ["key", "enter"], settled, ["mark", "sent"],
       ["key", "ctrl+d"],
-    ], ["--no-project", "@pic.png", "describe it"]);
+    ], ["--no-project", "--continue"]);
     assert.match(marks.started, /describe it\s+\[Image\]/);
     assert.doesNotMatch(marks.started, /\[Image #/);
     assert.match(since(marks.started, marks.chip), /\[Image #1\]/);
@@ -694,15 +702,15 @@ describe("image numbering", { concurrency: Math.min(8, Math.max(2, availablePara
     assert.equal(editor.getImageAttachments().length, 2);
   });
 
-  test("D20: /fork of the @image startup message puts its image back as a chip", async (t) => {
-    const run = setup(t, [ECHO_IMAGES]);
+  test("D20: /fork of a saved -p @image message puts its image back as a chip", async (t) => {
+    const run = setup(t, [ECHO_IMAGES], undefined, ONE_PIXEL_PNG, "look");
     const { marks } = await run([
-      ["waitReady"], settled, ["type", "a2"], ["key", "enter"], turnDone("ECHO:a2"), ["mark", "before"],
+      ["waitReady"], ["type", "a2"], ["key", "enter"], turnDone("ECHO:a2"), ["mark", "before"],
       ["type", "/fork"], ["key", "enter"], ["waitFor", "Fork from Message"], ["key", "up"], ["key", "enter"],
       ["waitFor", "Forked to new session."], ["waitFor", "Image #1 ─ PNG", { all: true }], ["mark", "forked"],
       ["key", "enter"], settled, ["mark", "sent"],
       ["key", "ctrl+d"],
-    ], ["--no-project", "@pic.png", "look"]);
+    ], ["--no-project", "--continue"]);
     // Like Pi, the editor gets the message's text back (the `@file` block included); unlike Pi, the
     // image comes back too, as a new chip at the end, rather than being dropped.
     const sent = since(marks.forked, marks.sent);

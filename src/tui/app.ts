@@ -55,13 +55,7 @@ export interface TuiAppOptions {
   logDirectory: string;
   /** The project this process assembled its manifest from; used to refuse a cross-project switch. */
   projectIdentity: ProjectIdentity;
-  /** Pi CLI positional messages: sent as prompts, in order, once the app
-   * is up. Mirrors Pi's own interactive mode sequencing them after startup diagnostics. */
-  initialMessages?: string[];
-  /** Paired with `initialMessages[0]` only (file-arguments.ts's TuiInitialMessages). */
-  initialImages?: ImageContent[];
-  /** `--resume`: open the same session selector `/resume` uses, once, right after startup and
-   * before any initial message, mirroring Pi's own `--resume` (start.ts's `startupOptionsFromPiArgs`). */
+  /** `--resume` opens the same session selector `/resume` uses, once after startup. */
   resumeOnStart?: boolean;
   terminal?: Terminal;
 }
@@ -1264,29 +1258,6 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
     return { consume: true };
   });
 
-  // Only on the very first bind: /new, /resume and /reload also call bind() and must not replay it.
-  // Pi's own interactive-mode.js (~855-864): sent directly through session.prompt(), not through
-  // submit()'s full pipeline -- submit() clears the editor/history and runs Paco's built-ins (e.g.
-  // `paco /new`), which would wipe whatever the startup gate above just put back into the editor.
-  // `initialImages` (an `@image` argument) pairs with the first message only, as Pi's own
-  // initialMessage/initialImages does. Not awaited before `finished`: quitting while one of them is
-  // still running must not wait for its prompt to settle (a request can ignore its abort, D35).
-  const sendInitialMessages = async (): Promise<void> => {
-    for (const [index, message] of (options.initialMessages ?? []).entries()) {
-      if (phase === "quitting") break;
-      const images = index === 0 ? options.initialImages ?? [] : [];
-      try {
-        if (modelChoiceRequired(session)) {
-          if (!editor.getText()) editor.setText(editor.restoreDraftImages(message, images));
-          break;
-        }
-        await session.prompt(message, images.length > 0 ? { images } : undefined);
-      } catch (error) {
-        transcript.notice(errorText(error), "error");
-      }
-    }
-  };
-
   let startupError: unknown;
   let resumeCancelled = false;
   const startup = async (): Promise<void> => {
@@ -1303,9 +1274,7 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
         resumeCancelled = true;
         await exit(0);
       }
-      if (currentPhase() === "quitting") return;
     }
-    void sendInitialMessages();
   };
 
   applyUiSettings();

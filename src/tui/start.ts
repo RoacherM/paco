@@ -1,17 +1,16 @@
 // Entry of Paco's own interactive host: the only interactive path host.ts
 // dispatches to. Non-interactive runs never reach this module.
-import type { ImageContent } from "@earendil-works/pi-ai";
 import { type AgentSessionRuntime, type InlineExtension, parseArgs } from "@earendil-works/pi-coding-agent";
 
 import { passthroughHasFlag } from "../args.js";
 import { buildInlineExtensions } from "../extensions/index.js";
 import { createPreviewInlineExtension } from "../extensions/preview.js";
 import { createTraceInlineExtension } from "../extensions/trace.js";
-import { buildTuiInitialMessages } from "../file-arguments.js";
 import type { PreparedPacoRun } from "../host.js";
 import { findNearestProjectManifest } from "../project.js";
 import { runTuiApp } from "./app.js";
 import type { ProjectIdentity } from "./project-guard.js";
+import { sessionExitText } from "./resume-command.js";
 import { createPacoRuntime } from "./services.js";
 import { opensResumePicker } from "./session-models.js";
 import { detectAppearance, installPacoTheme } from "./theme.js";
@@ -66,29 +65,8 @@ export function projectIdentityFromPrepared(prepared: PreparedPacoRun, cwd: stri
   };
 }
 
-export interface TuiStartupOptions {
-  /** Pi CLI positional messages (services.ts's TUI_V2 argument table) plus any `@file` argument's
-   * text, inlined into the first message (file-arguments.ts's buildTuiInitialMessages, mirroring
-   * Pi's own buildInitialMessage), sent as the initial prompts once the app is up. */
-  initialMessages: string[];
-  /** `@image` arguments among the `@file`s, paired with `initialMessages[0]` only (see
-   * file-arguments.ts's TuiInitialMessages). */
-  initialImages: ImageContent[];
-  /** `--resume`: app.ts opens the same session selector `/resume` uses, right after startup, as
-   * Pi's own `--resume` does. Only when no other flag already picked a session -- services.ts's
-   * `buildSessionManager` gives `--session`/`--continue`/`--no-session` precedence over `--resume`
-   * exactly like Pi's own `createSessionManager` (dist/main.js) does. */
-  resumeOnStart: boolean;
-}
-
-export async function startupOptionsFromPiArgs(piArgs: readonly string[], cwd: string): Promise<TuiStartupOptions> {
-  const parsed = parseArgs([...piArgs]);
-  const { messages: initialMessages, images: initialImages } = await buildTuiInitialMessages(parsed.fileArgs, parsed.messages, cwd);
-  return {
-    initialMessages,
-    initialImages,
-    resumeOnStart: opensResumePicker(parsed),
-  };
+export function resumeOnStart(prepared: PreparedPacoRun): boolean {
+  return opensResumePicker(parseArgs(prepared.args.passthrough));
 }
 
 export async function runTuiV2(prepared: PreparedPacoRun, extensionFactories: InlineExtension[]): Promise<number> {
@@ -96,16 +74,19 @@ export async function runTuiV2(prepared: PreparedPacoRun, extensionFactories: In
   // Pi's exported components read the global theme; it must exist before any of them is built.
   const theme = installPacoTheme(prepared.agentDir, detectAppearance(process.env));
   const runtime = await createRuntimeFromPrepared(prepared, cwd, extensionFactories);
-  const { initialMessages, initialImages, resumeOnStart } = await startupOptionsFromPiArgs(prepared.args.passthrough, cwd);
-  return runTuiApp({
+  const code = await runTuiApp({
     runtime,
     theme,
     cwd,
     agentDir: prepared.agentDir,
     logDirectory: prepared.agentDir,
     projectIdentity: projectIdentityFromPrepared(prepared, cwd),
-    resumeOnStart,
-    ...(initialMessages.length > 0 ? { initialMessages } : {}),
-    ...(initialImages.length > 0 ? { initialImages } : {}),
+    resumeOnStart: resumeOnStart(prepared),
   });
+  // The alternate screen is gone. Flush the hint before host.ts exits the process.
+  if (code === 0) {
+    const hint = sessionExitText(runtime.session.sessionManager);
+    if (hint) await new Promise<void>(resolve => process.stdout.write(hint, () => resolve()));
+  }
+  return code;
 }

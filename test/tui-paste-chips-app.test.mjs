@@ -332,31 +332,20 @@ test("Ctrl+V with an image on the clipboard (via the test seam) becomes an [Imag
   assert.match(marks.sent, /ECHO:\[Image #1\]\|IMAGES:image\/png/);
 });
 
-test("an @image argument is attached as an image to the initial message", (t) => {
+test("paco -p attaches an @image argument to the initial message", (t) => {
   const root = mkdtempSync(join(tmpdir(), "paco-tui-image-arg-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const home = join(root, "home");
   mkdirSync(join(home, ".paco"), { recursive: true });
   writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [fixture("faux-echo-images.mjs")] }));
   writeFileSync(join(root, "pic.png"), ONE_PIXEL_PNG);
-  const result = spawnSync(process.execPath, [harness], {
-    cwd: root,
-    env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      PACO_HOME: join(home, ".paco"),
-      PACO_OFFLINE: "1",
-      PACO_TUI_HARNESS: JSON.stringify({
-        args: ["--no-project", "@pic.png", "describe it"],
-        steps: [["waitReady"], ["waitFor", "IMAGES:image/png", { all: true }], ["mark", "afterStartup"], ["key", "ctrl+d"]],
-      }),
-    },
-    encoding: "utf8",
-    timeout: 60_000,
+  const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+  const result = spawnSync(process.execPath, [cli, "--no-project", "-p", "@pic.png", "describe it"], {
+    cwd: root, input: "", encoding: "utf8", timeout: 15_000,
+    env: { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco"), PACO_OFFLINE: "1" },
   });
   assert.equal(result.status, 0, result.stderr);
-  const parsed = JSON.parse(result.stdout);
-  assert.match(parsed.marks.afterStartup, /ECHO:.*describe it\|IMAGES:image\/png/s);
+  assert.match(result.stdout, /^ECHO:.*describe it\|IMAGES:image\/png\n$/s);
 });
 
 test("double-click on the chip through the real mouse-dispatch path expands it (not just PromptFrame.handleMouse in isolation)", (t) => {

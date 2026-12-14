@@ -171,7 +171,7 @@ test("paco --help documents every flag in the PACO_FLAG_TABLE", async (t) => {
 });
 
 // Bug 9: Pi's own parseArgs (cli/args.js) stops interpreting flags at a bare `--`, treating
-// everything after it as positional message/@file text -- `paco -- --help` sends the literal string
+// everything after it as positional message/@file text -- `paco -p -- --help` sends the literal string
 // "--help" as a message. Paco's own `--help` check used a raw `passthrough.includes("--help")`,
 // which doesn't care where "--help" appears, so it printed help anyway instead of aligning with Pi.
 test("passthroughHasFlag only matches a flag before a `--` separator, not after it", async () => {
@@ -183,7 +183,7 @@ test("passthroughHasFlag only matches a flag before a `--` separator, not after 
   assert.equal(passthroughHasFlag(["hello"], "--help"), false);
 });
 
-test("paco -- --help sends \"--help\" as a message instead of printing help", (t) => {
+test("paco -p -- --help sends the literal message to the model", (t) => {
   const home = mkdtempSync(join(tmpdir(), "paco-foundation-dashdash-"));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const fauxEcho = new URL("./fixtures/faux-echo.mjs", import.meta.url).pathname;
@@ -203,24 +203,19 @@ test("paco -- --help sends \"--help\" as a message instead of printing help", (t
 
 test("a long unknown flag with no extension to claim it fails by name, not forwarded silently", (t) => {
   // Isolated PACO_HOME/HOME: the flag is now held back for extensions (args.ts) instead of being
-  // rejected on sight, so this run goes all the way through piMain's own runtime creation
-  // (agent-session-services.js's applyExtensionFlagValues) -- a real ~/.paco manifest must not
-  // change the outcome.
+  // rejected on sight. Test both supported launch modes so Pi can check registered flags.
   const home = mkdtempSync(join(tmpdir(), "paco-foundation-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-  const result = spawnSync(process.execPath, [cliPath.pathname, "--totally-unknown-flag"], {
-    cwd: projectRoot,
-    encoding: "utf8",
-    input: "",
-    timeout: 15_000,
-    env: { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco") },
-  });
-  assert.notEqual(result.status, 0);
-  assert.equal(result.stdout, "");
-  // No loaded extension registered "--totally-unknown-flag", so Pi's own applyExtensionFlagValues
-  // (agent-session-services.js, run from piMain for this non-interactive path) names it; Pi's own
-  // main.js prints that diagnostic itself and exits before cli.ts's `paco: ` wrapper ever runs.
-  assert.match(result.stderr, /Unknown option: --totally-unknown-flag/);
+  const tty = new URL("./fixtures/fake-tty.mjs", import.meta.url).pathname;
+  for (const command of [[cliPath.pathname, "-p"], ["--import", tty, cliPath.pathname]]) {
+    const result = spawnSync(process.execPath, [...command, "--no-project", "--totally-unknown-flag"], {
+      cwd: projectRoot, encoding: "utf8", input: "", timeout: 15_000,
+      env: { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco"), PACO_OFFLINE: "1" },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Unknown option: --totally-unknown-flag/);
+  }
 });
 
 test("a short unknown flag still fails immediately, before any extension loads", () => {

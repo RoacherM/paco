@@ -4,7 +4,7 @@
 // disposes the runtime (which aborts a running compaction) and then calls process.exit(0).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ const harness = fileURLToPath(new URL("./fixtures/tui-harness.mjs", import.meta.
 const fakeTty = fileURLToPath(new URL("./fixtures/fake-tty.mjs", import.meta.url));
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const hangingCompact = fileURLToPath(new URL("./fixtures/faux-hanging-compact.mjs", import.meta.url));
+const tuiReady = fileURLToPath(new URL("./fixtures/tui-ready.mjs", import.meta.url));
 const fakeEditor = fileURLToPath(new URL("./fixtures/fake-editor.mjs", import.meta.url));
 const fakeSuspend = fileURLToPath(new URL("./fixtures/fake-suspend.mjs", import.meta.url));
 
@@ -22,12 +23,12 @@ const fakeSuspend = fileURLToPath(new URL("./fixtures/fake-suspend.mjs", import.
 const settings = { compaction: { keepRecentTokens: 0, reserveTokens: 120_000 } };
 const longPrompt = "word ".repeat(8000);
 
-function makeHome(t) {
+function makeHome(t, ...extensions) {
   const root = mkdtempSync(join(tmpdir(), "paco-tui-quit-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const home = join(root, "home");
   mkdirSync(join(home, ".paco", "state"), { recursive: true });
-  writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [hangingCompact] }));
+  writeFileSync(join(home, ".paco", "paco.json"), JSON.stringify({ version: 1, extensions: [hangingCompact, ...extensions] }));
   writeFileSync(join(home, ".paco", "state", "settings.json"), JSON.stringify(settings));
   const env = { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco"), PACO_OFFLINE: "1", PACO_FAUX_ABORT_MARK: join(root, "aborted") };
   return { root, env };
@@ -123,7 +124,7 @@ test("while suspended with Ctrl+Z the shell's screen is clean; after it, the TUI
 /** Runs the real `paco` CLI (fake-tty.mjs makes its pipes look like a terminal), calls `drive` with
  * a waiter for stdout text, and resolves with the exit status once it exits, or "did not exit". */
 async function runCli(t, args, extraEnv, drive) {
-  const { root, env } = makeHome(t);
+  const { root, env } = makeHome(t, tuiReady);
   const ttyLog = join(root, "tty.log");
   const child = spawn(process.execPath, ["--import", fakeTty, cli, "--no-project", "--provider", "paco-faux", "--model", "compactor", ...args], {
     cwd: root,
@@ -134,35 +135,95 @@ async function runCli(t, args, extraEnv, drive) {
   let stderr = "";
   child.stdout.on("data", (data) => { stdout += data; });
   child.stderr.on("data", (data) => { stderr += data; });
-  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
-  const waitFor = async (text) => {
+  const exited = new Promise((resolve) => child.on("close", (code) => resolve(code)));
+  const waitFor = async (text, count = 1) => {
     const deadline = Date.now() + 15_000;
-    while (!stdout.includes(text)) {
-      if (Date.now() > deadline) throw new Error(`never drew ${JSON.stringify(text)}; stderr: ${stderr}`);
+    while (stdout.split(text).length <= count) {
+      if (child.exitCode !== null || Date.now() > deadline) throw new Error(`never drew ${JSON.stringify(text)}; stderr: ${stderr}; stdout: ${stdout.slice(-900)}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
   try {
     await drive(child, waitFor);
-    const status = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("did not exit"), 8000))]);
-    return { status, stdout, stderr, rawModes: existsSync(ttyLog) ? readFileSync(ttyLog, "utf8").trim().split("\n") : [], aborted: existsSync(env.PACO_FAUX_ABORT_MARK) };
+    const status = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("did not exit"), 8000).unref())]);
+    return { root, env, status, stdout, stderr, rawModes: existsSync(ttyLog) ? readFileSync(ttyLog, "utf8").trim().split("\n") : [], aborted: existsSync(env.PACO_FAUX_ABORT_MARK) };
   } finally {
     child.kill("SIGKILL");
   }
 }
 
-// The request ignores its abort signal and holds a timer, as the magpie request's open socket did,
-// so the process only exits if Paco exits it. The two positional messages are sent at startup: the
-// second goes over the threshold, so Pi compacts before sending it.
-test("the paco process exits on Ctrl+D even while a compaction request ignores its abort", async (t) => {
-  const result = await runCli(t, ["go", longPrompt], { PACO_FAUX_IGNORE_ABORT: "1" }, async (child, waitFor) => {
-    await waitFor("Compacting…");
-    await new Promise((resolve) => setTimeout(resolve, 200));
+async function sendFirstTurn(child, waitFor) {
+  await waitFor("ready-startup");
+  child.stdin.write("first-turn\r");
+  await waitFor("Worked for");
+}
+
+const normalScreen = "\x1b[?1049l\x1b[?25h\x1b[?2026l";
+
+function exitText(result) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes(normalScreen));
+  return result.stdout.split(normalScreen).at(-1);
+}
+
+test("TUI exit prints a copyable command for the saved session on the normal screen", async (t) => {
+  const result = await runCli(t, ["--session-id", "demo-42"], {}, async (child, waitFor) => {
+    await sendFirstTurn(child, waitFor);
+    child.stdin.write("/quit\r");
+  });
+  assert.equal(exitText(result), "Session ID  demo-42\npaco --session demo-42\n");
+  const dir = join(result.env.PACO_HOME, "state", "sessions");
+  const files = readdirSync(dir, { recursive: true }).filter(file => file.endsWith(".jsonl"));
+  assert.equal(files.length, 1);
+  const file = join(dir, files[0]);
+  assert.equal(JSON.parse(readFileSync(file, "utf8").split("\n")[0]).id, "demo-42");
+  const argv = exitText(result).split("\n")[1].split(" ").slice(1);
+  const next = spawnSync(process.execPath, [cli, ...argv, "-p", "another-turn"], {
+    cwd: result.root, env: result.env, input: "", encoding: "utf8", timeout: 15_000,
+  });
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(next.stdout, "BEFORE-COMPACT\n");
+  assert.match(readFileSync(file, "utf8"), /another-turn/);
+});
+
+test("TUI exit after /new points to the current session in a custom directory", async (t) => {
+  const result = await runCli(t, ["--session-dir", "Sam's notes", "--session-id", "earlier"], {}, async (child, waitFor) => {
+    await sendFirstTurn(child, waitFor);
+    child.stdin.write("/new\r");
+    await waitFor("ready-new");
+    child.stdin.write("current-turn\r");
+    await waitFor("Worked for", 2);
     child.stdin.write("\x04");
   });
-  assert.equal(result.status, 0, result.stderr);
-  // The last thing written leaves the alternate screen and shows the cursor, with no frame after it.
-  assert.match(result.stdout, /\x1b\[\?1049l\x1b\[\?25h\x1b\[\?2026l$/);
+  const dir = join(result.root, "Sam's notes");
+  const files = readdirSync(dir).filter(file => file.endsWith(".jsonl"));
+  assert.equal(files.length, 2);
+  const content = files.map(file => readFileSync(join(dir, file), "utf8")).find(text => text.includes("current-turn"));
+  const id = JSON.parse(content.split("\n")[0]).id;
+  assert.notEqual(id, "earlier");
+  assert.match(exitText(result), /^Session ID  [\w-]+\npaco --session-dir '[^\n]*Sam'\\''s notes' --session [\w-]+\n$/);
+  assert.ok(exitText(result).endsWith(` --session ${id}\n`));
+});
+
+test("TUI exit never advertises an ephemeral session, even after a turn", async (t) => {
+  const result = await runCli(t, ["--no-session"], {}, async (child, waitFor) => {
+    await sendFirstTurn(child, waitFor);
+    child.stdin.write("\x04");
+  });
+  assert.equal(exitText(result), "");
+});
+
+// The request ignores its abort signal and holds a timer, as the magpie request's open socket did.
+test("the paco process exits on Ctrl+D even while a compaction request ignores its abort", async (t) => {
+  const result = await runCli(t, [], { PACO_FAUX_IGNORE_ABORT: "1" }, async (child, waitFor) => {
+    await sendFirstTurn(child, waitFor);
+    child.stdin.write(`\x1b[200~${longPrompt}\x1b[201~`);
+    await waitFor("Paste");
+    child.stdin.write("\r");
+    await waitFor("Compacting…");
+    child.stdin.write("\x04");
+  });
+  assert.match(exitText(result), /^Session ID  ([\w-]+)\npaco --session \1\n$/);
   assert.equal(result.rawModes.at(-1), "raw=false");
 });
 

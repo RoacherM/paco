@@ -34,7 +34,7 @@ import xterm from "@xterm/headless";
 
 import { preparePacoRun } from "../../dist/host.js";
 import { runTuiApp } from "../../dist/tui/app.js";
-import { createRuntimeFromPrepared, projectIdentityFromPrepared, startupOptionsFromPiArgs } from "../../dist/tui/start.js";
+import { createRuntimeFromPrepared, projectIdentityFromPrepared, resumeOnStart } from "../../dist/tui/start.js";
 import { detectAppearance, installPacoTheme } from "../../dist/tui/theme.js";
 
 const KEYS = {
@@ -71,7 +71,6 @@ let appReady = false;
 const prepared = preparePacoRun(args);
 const theme = installPacoTheme(prepared.agentDir, detectAppearance(process.env));
 const runtime = await createRuntimeFromPrepared(prepared, process.cwd());
-const { initialMessages, initialImages, resumeOnStart } = await startupOptionsFromPiArgs(prepared.args.passthrough, process.cwd());
 // The app's startup gate (`ready` in app.ts) opens right after bind(), whose last await is the
 // first modelRuntime.refresh() the app makes; the app has no on-screen signal for it.
 const modelRuntime = runtime.services.modelRuntime;
@@ -94,9 +93,7 @@ const running = runTuiApp({
   agentDir: prepared.agentDir,
   logDirectory: prepared.agentDir,
   projectIdentity: projectIdentityFromPrepared(prepared, process.cwd()),
-  resumeOnStart,
-  ...(initialMessages.length > 0 ? { initialMessages } : {}),
-  ...(initialImages.length > 0 ? { initialImages } : {}),
+  resumeOnStart: resumeOnStart(prepared),
   terminal,
 });
 

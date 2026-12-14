@@ -13,7 +13,9 @@
   header {margin-bottom:18px}
   form {padding:16px 0;border-block:1px solid #41454c}
   label {display:inline-flex;align-items:center;gap:7px;cursor:pointer}
-  select,input {accent-color:#93b4fa;font:inherit;cursor:pointer}
+  select,input,button {accent-color:#93b4fa;font:inherit;cursor:pointer;max-width:100%}
+  button {background:transparent;color:#98b9ff;border:1px solid #525962;border-radius:4px;padding:5px 10px}
+  #resume {white-space:pre-wrap;margin:18px 0}
   input {width:16px;height:16px;margin:0}
   select {background:#22272d;border:1px solid #525962;border-radius:4px;color:inherit;padding:5px 9px}
   section,code,select {font:15px/1.6 Menlo,Consolas,monospace}
@@ -36,12 +38,17 @@
   <header><h1>Paco 模型与启动方式</h1><small>本地演示 · 不调用模型，不读写配置</small></header>
   <form>
     <select id="cmd" aria-label="启动命令">
-      <option>paco</option><option>paco "xxx"</option><option>paco -p "xxx"</option><option>echo xxx | paco</option>
+      <option value="new">paco</option><option value="reject" selected>paco "xxx"</option><option value="print">paco -p "xxx"</option>
+      <option value="saved">paco -c</option><option value="reject">paco -c "xxx"</option><option value="print">paco -p -c "xxx"</option>
+      <option value="reject">paco @README.md</option><option value="print">paco -p @README.md</option>
+      <option value="pipe">echo xxx | paco</option><option value="print">echo xxx | paco -p</option>
+      <option value="json">paco --mode json "xxx"</option><option value="rpc">paco --mode rpc</option>
+      <option value="temporary">paco --no-session</option><option value="saved">paco --session demo</option>
     </select>
     <label><input type="checkbox" id="online">Factory 可用</label>
     <label>默认模型<select id="saved"><option value="factory">Factory</option><option value="deepseek">DeepSeek</option><option value="none">未设置</option></select></label>
     <label><input type="checkbox" id="old">复现旧版告警</label>
-    <label id="proposal" hidden><input type="checkbox" id="one">试用备选方案，带提示词也单次执行</label>
+    <button type="button" id="quit">退出会话</button>
   </form>
   <section aria-live="polite">
     <div class="shell" id="command"></div>
@@ -49,6 +56,7 @@
     <div id="warnings"></div>
     <div id="answer"></div>
     <div id="editor">❯ <span id="selection"></span><i id="draft"></i></div>
+    <div id="resume" hidden></div>
     <div class="shell" id="exit" hidden></div>
   </section>
   <footer><output id="status"></output><span id="note"></span></footer>
@@ -57,12 +65,25 @@
   const get = id => document.getElementById(id);
   const factory = ['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5','gpt-6.1-sol','gpt-6-astra','gpt-6-luna','glm-5.3','glm-5.3-flash','kimi-k3.1-pro','kimi-k3','deepseek-v4.1-flash-1017','gemini-4-argon','claude-fable-5.2','gemini-4-carbon','gemini-4-hydrogen','muse-spark-1.2'];
   function render() {
-    const mode = get('cmd').selectedIndex;
-    const print = mode >= 2 || (mode === 1 && get('one').checked);
+    const mode = get('cmd').value;
+    const command = get('cmd').selectedOptions[0].textContent;
+    const print = mode === 'print' || mode === 'json';
     const online = get('online').checked;
-    get('proposal').hidden = mode !== 1;
-    get('command').textContent = get('cmd').value;
-    get('welcome').hidden = print || mode !== 0;
+    const invalid = mode === 'reject' || mode === 'pipe';
+    const tui = !invalid && !print && mode !== 'rpc';
+    get('quit').hidden = !tui;
+    get('resume').hidden = true;
+    get('command').textContent = command;
+    get('welcome').hidden = !tui || mode === 'saved';
+    get('editor').hidden = !tui;
+    get('exit').hidden = !invalid && !print;
+    if (invalid || mode === 'rpc') {
+      get('warnings').textContent = invalid ? 'paco: ' + (mode === 'pipe' ? 'Piped input requires -p.' : 'Unexpected argument ' + JSON.stringify(command.endsWith('md') ? '@README.md' : 'xxx') + '.') + '\nRun paco to open a session or paco -p "prompt" to print a reply.' : '';
+      get('answer').textContent = '';
+      get('status').textContent = invalid ? '退出码 2，未启动会话' : '等待 RPC 客户端';
+      get('note').textContent = invalid ? '未读取文件或发送消息' : '只接受协议消息';
+      return;
+    }
     const saved = get('saved').value;
     const old = get('old').checked;
     const blocked = !online && saved !== 'deepseek' && !old;
@@ -71,19 +92,29 @@
     const provider = saved === 'deepseek' || !online ? 'deepseek' : 'magpie';
     get('model').textContent = blocked ? 'none selected' : `${name} · ${provider}`;
     get('selection').textContent = blocked ? 'no model · /model' : name;
-    get('draft').textContent = blocked && mode === 1 ? 'xxx' : '';
+    get('draft').textContent = '';
     get('warnings').textContent = !online && old
       ? factory.map(id => `No models match pattern "magpie/factory/${id}"`).join('\n')
       : blocked ? `${issue} Choose a model with /model or --model.` : '';
-    get('answer').textContent = blocked || mode === 0 ? '' : (print ? '' : '❯ xxx\n') + '示例回复';
-    get('editor').hidden = print;
-    get('exit').hidden = !print;
+    get('answer').textContent = mode === 'saved' ? '❯ 上一条消息\n示例回复' : blocked || !print ? '' : mode === 'json' ? '{"type":"agent_start"}\n…\n{"type":"agent_settled"}' : '示例回复';
     get('status').textContent = blocked
       ? print ? '未发送请求，退出码 1' : '未发送请求，用 /model 选择模型'
-      : print ? '打印回复，返回 Shell' : mode === 0 ? '打开 TUI，等待输入' : '发送首条消息，留在 TUI 继续对话';
+      : print ? '打印回复，返回 Shell' : mode === 'saved' ? '已恢复会话，等待输入' : '打开 TUI，等待输入';
     get('note').textContent = !online ? 'Factory 暂不可用，保留 16 个偏好项' : saved === 'none' ? '当前模型可用' : '使用已保存的默认模型';
   }
-  document.querySelector('form').addEventListener('change',render);
+  get('quit').onclick = () => {
+    const saved = get('cmd').value === 'saved';
+    for (const id of ['quit','welcome','answer','warnings','editor']) get(id).hidden = true;
+    get('exit').hidden = false;
+    get('resume').hidden = !saved;
+    get('resume').textContent = 'Session ID  demo\npaco --session demo';
+    get('status').textContent = saved ? '复制命令可恢复这个会话' : '没有已保存的会话';
+    get('note').textContent = '已退出';
+  };
+  document.querySelector('form').addEventListener('change', () => {
+    get('warnings').hidden = get('answer').hidden = false;
+    render();
+  });
   render();
 </script>
 </html>
