@@ -1,0 +1,915 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Paco · 对话与任务交互原型</title>
+<style>
+:root {
+  color-scheme:dark;
+  --page:#101114; --bar:#16171b; --panel:#191a20; --soft:#202128;
+  --ink:#eeeef4; --body:#d3d4de; --muted:#aaacbb; --quiet:#999cab;
+  --line:#32343e; --edge:#515463; --accent:#c4abff; --focus:#9875db; --chosen:#302a41;
+  --blue:#82c7ff; --green:#79ddb0; --red:#ff9198; --amber:#f4ca8a;
+  --tint:#291d23; --shadow:rgba(0,0,0,.44); --scrim:rgba(4,5,8,.68);
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"Helix Mono","SFMono-Regular",Consolas,Menlo,"PingFang SC","Microsoft YaHei",monospace;
+  --small:13px; --base:15px; --lineh:24px; --pad:clamp(18px,4.5vw,80px);
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --page:#fafaf9; --bar:#f1f1f0; --panel:#fff; --soft:#ececf0;
+  --ink:#1f2028; --body:#333640; --muted:#505362; --quiet:#595c69;
+  --line:#d9d9e0; --edge:#9194a4; --accent:#6935b5; --focus:#8751c9; --chosen:#eee7fa;
+  --blue:#075eac; --green:#076640; --red:#b0263d; --amber:#875005;
+  --tint:#fff0ef; --shadow:rgba(37,30,52,.13); --scrim:rgba(40,39,50,.34);
+}
+* {box-sizing:border-box; scrollbar-width:thin; scrollbar-color:var(--edge) transparent}
+::selection {background:var(--accent);color:var(--page)}
+[hidden], .defs {display:none!important}
+body {margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--page); color:var(--ink); font:var(--base)/var(--lineh) var(--mono); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased}
+button,textarea,select,input {color:inherit; font:inherit; background:transparent; border:0; padding:0; min-width:0}
+button,select {cursor:pointer}
+button {display:inline-flex; align-items:center; justify-content:center; gap:6px; color:var(--muted); border-radius:4px; transition:color .14s,background .14s}
+button:disabled {cursor:default}
+button:not(:disabled):hover {color:var(--ink)}
+:focus-visible {outline:2px solid var(--accent); outline-offset:-2px}
+#pane:focus,#draft:focus,#query:focus {outline:none}
+h1,h2,h3,p,pre {margin:0}
+code,pre,kbd {font-family:var(--mono);font-size:inherit}
+code {overflow-wrap:anywhere; color:var(--ink)}
+kbd {color:var(--body);font-weight:550;white-space:nowrap}
+svg.icon {width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.square {width:32px;height:32px;flex:none}
+.square:not(:disabled):hover,.lab button:not(:disabled):hover,.window-actions button:hover,.pane-action:hover {background:var(--soft)}
+.muted,time {color:var(--muted)}
+.small,time {font-size:var(--small)}
+.active,.running {color:var(--blue)}
+.passed {color:var(--green)}
+.failed {color:var(--red)}
+.accent {color:var(--accent)}
+.lab,.lab-tools,.brand,.switch,.scenario,.context,.project,.repo,.branch,.hints,.statusbar,.model,.activity-text,.signals,.group-title,.action-link,.window-head,.window-actions,#keys,.actions,.title-line,.facts,.list-top,.search-box,.log-head,.task-state,.progress-text {display:flex;align-items:center}
+.lab {flex:none;justify-content:space-between;gap:12px;min-height:54px;padding:8px clamp(16px,2.6vw,44px);background:var(--bar);border-bottom:1px solid var(--line);font:var(--small)/20px var(--sans)}
+.brand {gap:9px;white-space:nowrap}
+.brand-logo {width:28px;height:24px;color:var(--accent);shape-rendering:crispEdges}
+.brand b {font:700 19px/24px var(--mono);letter-spacing:-.05em}
+.brand span {color:var(--muted);margin-left:5px;border-left:1px solid var(--edge);padding-left:14px;line-height:15px}
+.lab-tools {gap:10px}
+.lab button:not(.square),.scenario select {min-height:32px;padding:0 10px}
+.switch {padding:2px;gap:2px;background:var(--page);border:1px solid var(--line);border-radius:7px}
+.lab .switch button:not(.square) {min-height:26px;padding:0 12px}
+.switch button[aria-pressed=true] {color:var(--ink);background:var(--chosen);font-weight:600}
+.scenario {position:relative; color:var(--body)}
+.scenario select {appearance:none;padding-right:28px;border-radius:4px}
+.scenario svg {position:absolute;right:5px;pointer-events:none;color:var(--muted);width:15px}
+.scenario:hover {background:var(--soft)}
+.lab .device[aria-pressed=true] {color:var(--accent);background:var(--chosen)}
+.lab .play-control {color:var(--accent)}
+.play-control .icon {width:14px}
+.rule {height:17px;width:1px;background:var(--line);margin:0 2px}
+#terminal {container:terminal / inline-size;flex:1;min-height:0;display:flex;flex-direction:column;align-self:center;width:min(100% - var(--pad)*2,1176px);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+body.split #terminal {width:min(100% - 28px,66ch)}
+.project {flex:none;justify-content:space-between;gap:10px;color:var(--muted);font-size:var(--small);height:clamp(44px,7.5vh,72px)}
+.repo {gap:18px;white-space:nowrap;min-width:0}
+.repo b {color:var(--ink);font-weight:600}
+.branch {gap:5px}.branch .icon {width:14px}
+.context {gap:10px;white-space:nowrap}
+.meter {height:11px;width:63px;background:repeating-linear-gradient(to right,var(--edge) 0 3px,transparent 3px 5px)}
+.meter:before {display:block;content:"";width:15px;height:100%;background:repeating-linear-gradient(to right,var(--accent) 0 3px,transparent 3px 5px)}
+#feed {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:16px;scroll-padding:8px}
+.question {display:flex;align-items:baseline;gap:13px;background:var(--soft);border-left:2px solid var(--focus);padding:13px 16px;color:var(--ink);line-height:1.65;overflow-wrap:anywhere}
+.question .prompt {align-self:baseline}
+.prompt {color:var(--accent);font-family:var(--mono);font-weight:700}
+.question time {margin-left:auto;white-space:nowrap}
+.answer {position:relative;margin:20px 0; padding:0 12px 0 36px;line-height:1.75;overflow-wrap:anywhere}
+.answer .spark {position:absolute;left:11px;top:0;color:var(--accent);font-size:11px;line-height:2.4}
+.answer p+p {margin-top:4px;color:var(--body)}
+.answer strong {font-weight:600}
+.tools {margin-left:16px;padding-left:18px;border-left:1px solid var(--line)}
+.file-call,.group-title,.notification {width:100%;text-align:left;justify-content:start}
+.file-call {font-size:var(--small);gap:10px;min-height:32px;text-align:left;justify-content:start;padding-inline:4px 10px}
+.file-call .icon:first-child {color:var(--accent)}
+.file-call .label {color:var(--body);font-size:var(--base);white-space:nowrap}
+.file-call .paths {flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.file-call time,.notification .action-link {margin-left:auto;white-space:nowrap}
+.file-call .command {overflow-wrap:anywhere;color:var(--body)}
+.file-call:hover,.code-file:hover,.board-post:hover,.group-title:hover,.task-row:hover,.sample:hover {background:var(--soft)}
+.files {padding:4px 0 8px 24px}
+.code-file {display:flex;width:100%;gap:12px;text-align:left;justify-content:start;font-size:var(--small);min-height:30px;padding:3px 8px}
+.code-file span:first-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left}
+.code-file span+span {margin-left:auto;white-space:nowrap}
+.group {margin-top:8px}
+.group-title {gap:10px;min-height:42px;color:var(--ink);padding:4px 9px 4px 4px;font-size:var(--small)}
+.group-title strong {color:var(--ink);font-size:var(--base);font-weight:650}
+.group-title .count {color:var(--muted)}
+.group-title>.icon {color:var(--accent)}
+.action-link {color:var(--accent);gap:5px;white-space:nowrap;font-size:var(--small)}
+.action-link svg.icon {width:14px;height:14px}
+.group-title .action-link {margin-left:auto}
+.task-row {display:grid;width:100%;grid-template-columns:92px minmax(13em,28%) minmax(0,1fr) 68px 16px;gap:12px;min-height:42px;align-items:center;text-align:left;padding:6px 10px;position:relative;line-height:22px}
+.task-table {border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 0}
+.task-row .job-title {color:var(--ink);font-weight:530;overflow-wrap:anywhere}
+.task-row .detail {color:var(--muted);font-size:var(--small);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-row time {text-align:right;white-space:nowrap}
+.task-row>.icon:last-child {width:15px;color:var(--quiet);justify-self:end}
+.task-row:hover>.icon:last-child {color:var(--accent)}
+.task-state {gap:8px;white-space:nowrap;font-size:var(--small);font-weight:550}
+.task-state .icon {width:16px;height:16px}
+.task-row.selected,.task-row.selected:hover,.board-post.selected,.sample.selected {background:var(--chosen);box-shadow:inset 2px 0 var(--accent)}
+.selected time,.selected .detail {color:var(--body)}
+.progress-text {gap:12px;color:var(--blue);white-space:nowrap}
+.segments {display:inline-block;width:clamp(52px,10cqw,125px);height:10px;flex:none;background:var(--line);mask:repeating-linear-gradient(to right,#000 0 4px,transparent 4px 6px)}
+.segments>i {display:block;background:var(--blue);height:100%}
+.notification {display:flex;align-items:center;gap:12px;padding:10px 12px;color:var(--ink);background:var(--tint);border-left:2px solid var(--red);border-radius:0;margin-top:13px;line-height:1.5}
+.notification .icon:first-child,.notification b {color:var(--red)}
+.notification .error-text {color:var(--body);font-size:var(--small);overflow-wrap:anywhere}
+.notification:hover {box-shadow:inset 0 0 0 1px var(--red)}
+.notification .action-link {color:var(--red)}
+.endnote {color:var(--muted);font-size:var(--small);margin:14px 0 0 36px}
+.composer {flex:none;padding-top:6px}
+#activity {display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:var(--small);min-height:22px;gap:8px}
+.activity-text {gap:9px;min-height:28px;min-width:0;line-height:20px}
+#activity:empty {display:none}
+.activity-text .summary {text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#activity time {white-space:nowrap}
+.entry {border:1px solid var(--edge);border-radius:7px;position:relative;display:flex;align-items:flex-start;gap:13px;padding:12px 12px 14px 16px;min-height:62px}
+.entry:focus-within {border-color:var(--focus)}
+.entry>.prompt {line-height:30px}
+#draft {flex:1;resize:none;padding:3px 0;min-height:30px;height:30px;max-height:17vh;line-height:24px;caret-color:var(--accent)}
+::placeholder {color:var(--quiet);opacity:1}
+#send {height:30px;color:var(--accent)}#send:disabled {color:var(--quiet)}
+.model {gap:6px;position:absolute;bottom:-10px;right:16px;background:var(--page);padding:0 8px;color:var(--body);font-size:var(--small);line-height:20px}
+#level {color:var(--accent)}
+.statusbar {justify-content:space-between;gap:8px;min-height:32px;margin-top:14px;font-size:var(--small);white-space:nowrap}
+.hints {gap:20px}.hints button {gap:8px;min-height:28px}
+.signals {gap:12px;min-height:28px}
+.signals .summary {color:var(--accent);font-weight:600}
+.signals .icon {width:16px}
+/* A single native modal provides the same title, escape action, close target and scroll boundary on every page. */
+#window {color:var(--ink);background:var(--panel);border:1px solid var(--edge);box-shadow:0 20px 80px var(--shadow);border-radius:8px;padding:0;min-width:min(320px,100vw - 22px);min-height:min(184px,100dvh - 28px);max-width:none;width:min(860px,88vw);max-height:calc(100dvh - 56px);overflow:hidden;container:window / inline-size}
+#window[open] {display:flex;flex-direction:column}
+#window[data-size=wide] {width:min(960px,90vw)}
+#window[data-size=small] {width:min(560px,90vw)}
+body.split #window {width:min(64ch,100vw - 28px)}
+#window::backdrop {background:var(--scrim)}
+.window-head {padding:12px 14px 12px 20px;gap:10px;border-bottom:1px solid var(--line);flex:none}
+#window-title {font-size:16px;line-height:24px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#window-title .parent {color:var(--muted);font-weight:400;margin-right:12px;font-size:var(--small)}
+.window-actions {flex:none;gap:8px}
+.window-actions button {height:32px;font-size:var(--small)}
+#esc {padding-inline:7px}
+#esc kbd {border:1px solid var(--edge);padding:0 5px;line-height:19px;border-radius:4px}
+.close {color:var(--ink);background:var(--soft)}
+.close svg {width:21px;height:21px}
+.window-actions .close:hover {background:var(--chosen);color:var(--accent)}
+#pageTools {flex:none}
+.list-top {justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--line);gap:8px}
+.actions {gap:16px}
+.tab {padding:10px 2px;font-size:var(--small);line-height:23px;border-radius:0;gap:8px}
+.tab[aria-pressed=true] {box-shadow:inset 0 -2px var(--accent);color:var(--accent)}
+.tab .total {color:var(--muted)}
+.pane-action {font-size:var(--small);gap:6px;padding:4px 6px;white-space:nowrap}
+.pane-action .icon {width:15px}
+.search-box {gap:10px;padding:9px 20px;background:var(--soft);border-bottom:1px solid var(--line);font-size:var(--small)}
+#query {flex:1;min-width:30px;line-height:28px;font-size:var(--base);caret-color:var(--accent)}
+#hits {white-space:nowrap;color:var(--body)}
+#pane {min-height:0;overflow:auto;overscroll-behavior:contain;max-height:65dvh;scroll-padding-block:10px;outline:none}
+#pane .task-table {border:0;padding:8px}
+#pane .task-row {grid-template-columns:86px minmax(12em,31%) minmax(0,1fr) 56px 16px;padding:12px;min-height:58px}
+#keys {flex:none;gap:16px;justify-content:space-between;min-height:44px;padding:6px 20px;border-top:1px solid var(--line);font-size:var(--small);color:var(--muted);white-space:nowrap}
+#keys .hints {gap:15px;overflow:hidden}
+#keys .hints span {white-space:nowrap}
+#keys .play-control {font-size:var(--small);min-height:30px;flex:none}
+.board-post,.sample {display:flex;justify-content:flex-start;gap:14px;width:100%;padding:14px 16px;line-height:23px;text-align:left}
+.board-post .post {flex:1;color:var(--body)}
+.post b {color:var(--accent);font-weight:550;margin-right:12px}
+.sample code {min-width:9ch;color:var(--accent)}
+.list-content {padding:8px}
+.empty {padding:36px 20px;text-align:center;color:var(--muted);overflow-wrap:anywhere}
+#pane:has(.empty) {flex-grow:1}
+#keys {margin-top:auto}
+.window-head,#pageTools,#keys {touch-action:manipulation}
+.summary-body {padding:20px 22px}
+.title-line {gap:20px;justify-content:space-between}
+.outcome {font-size:var(--base);font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.facts {gap:8px 16px;flex-wrap:wrap;margin:8px 0 0;color:var(--muted);font-size:var(--small);line-height:20px}
+.explain {margin-top:14px;color:var(--body);line-height:24px}
+.log-head {gap:10px;justify-content:space-between;padding:6px 20px;border-block:1px solid var(--line);color:var(--body);font-size:var(--small);background:var(--soft)}
+.log-head .actions {gap:8px}
+.log {padding:12px 20px 20px;line-height:23px;background:var(--page);font-size:var(--small);color:var(--body)}
+.log-line {display:flex;gap:14px;align-items:baseline}
+.log-line .stamp {width:8ch;flex:none;user-select:none;color:var(--quiet);text-align:right}
+.log-line .raw {min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.log-line.hit {background:var(--chosen)}
+.log-line mark {background:var(--amber);color:var(--page)}
+.legacy-notice {margin-top:18px;white-space:normal;color:var(--muted);overflow-wrap:anywhere}
+.legacy-notice div {color:#9ece6a}
+[data-theme=light] .legacy-notice div {color:#5e8d32}
+.classic {color:#6c6c6c;white-space:pre;line-height:24px;margin-top:18px;font-size:14px}
+.classic .legacy-row {display:flex;overflow:hidden;width:100%;justify-content:start;min-height:26px}
+.classic .legacy-row:hover {background:var(--soft)}
+.legacy-row>span {flex:0 0 auto;color:#585858}.legacy-row .legacy-name {color:#c8c8c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.legacy-row .legacy-end {margin-left:auto;padding-left:8px}
+.classic .old-msg {white-space:normal;overflow-wrap:anywhere;color:var(--body);margin:18px 0}
+[data-theme=light] .legacy-row .legacy-name {color:#444}
+[data-theme=light] .legacy-row>span {color:#858585}
+@container (width < 780px) {
+ .level-hint,.meter,.branch {display:none}
+ .task-row,#pane .task-row {grid-template-columns:78px minmax(0,1fr) 60px 14px;gap:0 8px;min-height:54px}
+ .task-row .detail {grid-column:2/4;grid-row:2;line-height:21px}
+ .task-row time {grid-column:3;grid-row:1}
+ .task-row>.icon:last-child {grid-column:4;grid-row:1/3}
+ .notification {flex-wrap:wrap;gap:4px 8px}
+ .notification .error-text {order:1;width:100%;padding-left:24px}
+ .task-row .job-title {font-size:14px}
+}
+@container (width < 550px) {
+ .project {height:42px}.question time,.fold-hint,.paths,.group-title>.count,.signals .icon,.hints .aux,.activity-text .aux {display:none}
+ .question {padding:10px 11px;gap:10px}.answer {margin:14px 0;padding:0 4px 0 24px}.answer .spark {left:2px}
+ .tools {margin-left:4px;padding-left:8px}.file-call,.group-title {gap:6px;padding-right:4px}.group-title{min-height:35px}
+ .task-row,#pane .task-row {grid-template-columns:65px minmax(0,1fr) 49px 11px;gap:0 6px;padding:7px 4px}
+ .task-state {gap:4px}.task-state .icon{width:14px}.task-row .detail {grid-column:2/4}
+ .signals {gap:7px}.statusbar {gap:0}.hints {gap:8px}.hints button {gap:5px}
+ .notification {padding:8px}.entry {padding-left:10px;gap:8px;min-height:56px}.model {right:8px}.composer {padding-top:2px}
+ .window-head {padding:9px 8px 9px 12px;gap:4px}.window-actions {gap:4px}
+ #window-title {font-size:14px}#window-title .parent {display:none}
+ .list-top {padding:0 11px}.actions {gap:10px}.tab {gap:4px}.pane-action {padding:4px}
+ #keys {padding-inline:12px;gap:10px}.search-box {padding:5px 12px;gap:6px}
+ .summary-body {padding:14px}.title-line {align-items:start;flex-direction:column;gap:5px}
+ .facts {gap:3px 10px}.log-head {padding-inline:12px}.log {padding:10px 12px}.log-line {gap:7px}
+ .board-post,.sample {gap:6px;flex-wrap:wrap;padding:12px 8px}.board-post time {display:none}
+ .sample code {min-width:8ch}.file-call .label {font-size:14px}.endnote {margin-left:24px}
+}
+@media (max-width:760px) {
+ :root {--pad:14px;--base:14px;--lineh:22px}
+ .lab {min-height:47px;padding:6px 12px;gap:8px}.lab-tools {gap:4px}.brand span,.lab .rule,.device span {display:none}
+ .lab button:not(.square),.lab .switch button:not(.square) {padding:0 7px}.scenario select {padding-left:6px;padding-right:21px}.scenario svg {right:2px}
+ #window {width:calc(100vw - 22px)!important;max-height:calc(100dvh - 28px)}
+}
+@media(max-width:550px){.device,.brand b,.lab-tools .play-control span {display:none}.brand-logo {width:23px;height:21px}.lab-tools{flex:1;justify-content:space-between}.lab .square {width:27px}.lab{padding-inline:10px}.lab button:not(.square),.lab .switch button:not(.square){padding:0 6px}}
+@container (width < 390px){
+  .signals {gap:6px}.hints button{gap:4px}
+  .statusbar {font-family:var(--sans)} .statusbar .summary {font-family:var(--mono)}
+  .task-row .detail {white-space:normal;overflow-wrap:anywhere}
+  .task-row .progress-text {gap:6px}.segments {width:36px}
+  #keys .hints{gap:8px}.search-box {gap:5px}.actions {gap:6px}
+}
+@container (width < 325px){
+ .statusbar .hints {display:none}.statusbar {justify-content:flex-end}
+ .task-row,#pane .task-row {grid-template-columns:60px minmax(0,1fr) 44px 10px;gap:0 4px}
+ .signals {gap:8px}.notification {gap:4px}.window-head {padding-inline:6px}
+ .actions .pane-action {gap:3px}#keys{padding-inline:8px}#keys .hints{gap:6px}
+}
+@media(max-height:795px){.project{height:40px}.answer{margin-block:12px}.question{padding-block:9px}.group{margin-top:2px}.task-row{min-height:36px;padding-block:4px}.group-title{min-height:34px}.notification{margin-top:8px;padding-block:7px}.entry{min-height:50px;padding-block:8px 10px}.lab{min-height:46px;padding-block:5px}.statusbar{margin-top:10px;min-height:26px}#activity{margin-bottom:6px}#terminal{padding-bottom:4px}#feed{padding-bottom:6px}}
+@media(max-height:430px){.project,#activity{display:none}.lab{min-height:38px;padding-block:2px}.window-head{padding-block:4px}#keys{min-height:32px;padding-block:0}.list-top .tab{padding-block:3px}#window{max-height:calc(100dvh - 12px)}}
+@media(prefers-reduced-motion:no-preference){
+ #window[open]{animation:arrive .15s ease-out}body.playing .running .icon:has(use[href="#running"]){ animation:spin 1.4s linear infinite}
+ @keyframes arrive{from{transform:translateY(4px);opacity:.35}to{transform:translateY(0);opacity:1}}
+ @keyframes spin{to{transform:rotate(360deg)}}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="bird" viewBox="0 0 28 24">
+  <path fill="currentColor" fill-rule="evenodd" d="M8 0h10v2h2v6h-2v6h-2v6h-2v2h-2v2H4v-2H2v-4H0V8h2V4h2V2h4zM10 8v4h4V8z"/>
+  <path fill="var(--amber)" d="M20 4h4v2h2v2h2v8h-2v-2h-2v-2h-6V8h2z"/>
+ </symbol>
+ <symbol id="fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><path d="M6 8v8m12-8c0 7-12 3-12 8"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z" fill="currentColor"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+ <symbol id="replay" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2.2 8M3 4v6h6"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 1 1 10 3.2 8.5 8.5 0 0 0 20.8 14Z"/></symbol>
+ <symbol id="split" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+ <symbol id="running" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-opacity=".33"/><path d="M12 3a9 9 0 0 1 8 13" stroke-width="3"/></symbol>
+ <symbol id="passed" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.6"/></symbol>
+ <symbol id="failed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="m9 9 6 6m0-6-6 6" stroke-width="2.3"/></symbol>
+ <symbol id="tasks" viewBox="0 0 24 24"><path d="m2 6 2 2 4-5M11 6h10M2 13l2 2 4-5m3 3h10M3 20h3m5 0h10"/></symbol>
+ <symbol id="files" viewBox="0 0 24 24"><path d="M6 8V3h10l4 4v10h-4"/><rect x="3" y="7" width="13" height="14" rx="1.5"/></symbol>
+ <symbol id="open" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 6 6"/></symbol>
+ <symbol id="return" viewBox="0 0 24 24"><path d="M20 5v10H4m5-5-5 5 5 5"/></symbol>
+ <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H5a2 2 0 0 0-2 2v11h2"/></symbol>
+</svg>
+<header class="lab" aria-label="原型控制栏">
+ <div class="brand"><svg class="brand-logo" aria-hidden="true"><use href="#bird"/></svg><b>paco</b><span>交互原型</span></div>
+ <div class="lab-tools">
+  <div class="switch" aria-label="界面版本"><button data-do="classic" aria-pressed="false">原版</button><button data-do="modern" aria-pressed="true">新版</button></div>
+  <label class="scenario" title="切换演示场景"><select id="scene" aria-label="演示场景"><option value="parallel">并行任务</option><option value="failure">命令失败</option><option value="history">历史会话</option><option value="chat">日常对话</option></select><svg class="icon"><use href="#down"/></svg></label>
+  <button id="run" class="play-control" data-do="play"></button>
+  <span class="rule"></span>
+  <button class="device" data-do="split" aria-pressed="false" title="切换 66 列分屏" aria-label="切换 66 列分屏"><svg class="icon"><use href="#split"/></svg><span>66 列</span></button>
+  <button id="theme" class="square" data-do="theme"></button>
+ </div>
+</header>
+<main id="terminal" aria-label="Paco 终端预览">
+ <div class="project">
+  <div class="repo"><span>~/Projects/<b>paco</b></span><span class="branch"><svg class="icon"><use href="#fork"/></svg>release/0.3.7</span></div>
+  <div class="context" title="当前会话上下文用量"><span>28.9k / 128k</span><span class="meter" aria-hidden="true"></span></div>
+ </div>
+ <div id="feed" tabindex="0" aria-label="对话记录"><div id="turn"></div><div id="responses" aria-live="polite"></div></div>
+ <section class="composer" aria-label="模拟输入区">
+  <div id="activity"></div>
+  <div class="entry"><span class="prompt" aria-hidden="true">❯</span><textarea id="draft" rows="1" aria-label="消息草稿" spellcheck="false" placeholder="继续对话，或输入 / 查看命令"></textarea><button id="send" data-do="send" class="square" aria-label="提交到本地演示" title="在原型内提交，不会调用模型"><svg class="icon"><use href="#return"/></svg></button>
+   <div class="model">DeepSeek V4.1 Flash <span>·</span> <button id="level" data-do="level" title="切换演示思考等级（Shift + Tab）">high</button></div>
+  </div>
+  <div class="statusbar"><div class="hints"><button data-do="commands"><kbd>/</kbd> 命令</button><button class="fold-hint" data-do="files"><kbd>Ctrl O</kbd> 输出</button><button class="level-hint" data-do="level"><kbd>Shift Tab</kbd> 思考等级</button></div><div id="taskFooter"></div></div>
+ </section>
+</main>
+<dialog id="window" aria-labelledby="window-title">
+ <header class="window-head"><button id="pop" class="square" data-do="back" aria-label="返回上一级"><svg class="icon"><use href="#back"/></svg></button><h2 id="window-title"></h2><div class="window-actions"><button id="esc" data-do="back"><kbd>Esc</kbd> <span></span></button><button class="square close" data-do="close" aria-label="关闭整个浮窗" title="关闭整个浮窗"><svg class="icon"><use href="#close"/></svg></button></div></header>
+ <div id="pageTools"></div>
+ <div id="pane" tabindex="-1"></div>
+ <footer id="keys"></footer>
+</dialog>
+<script>
+'use strict';
+// The parallel scene is a local simulation based on the regression suite. Only the session owns the clock.
+const endFrame = 12;
+const progress = [1203, 1238, 1277, 1299, 1324, 1359, 1399, 1446, 1513, 1540, 1586, 1632, 1655];
+const activity = ['核对默认模型选择', '检查未登录的模型', '检查跨供应商回退', '复核历史会话', '验证手动选模', '整理审查结论'];
+const stateName = {running:'运行中', passed:'已通过', failed:'失败'};
+const formatCount = n => n.toLocaleString('en-US');
+function elapsed(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2,'0')}s`;
+}
+function exitState(code) {
+  if (code == null) return 'running';
+  return code === 0 ? 'passed' : 'failed';
+}
+function suite(frame) {
+  const count = progress[frame];
+  const complete = count === 1655;
+  const runs = progress.slice(0,frame+1).map((n,i) => [elapsed(134 + i), `${formatCount(n)} / 1,655  ·  ${formatCount(n)} passed  ·  0 failed`]);
+  return {id:'bg_f71b39c1', name:'tests', title:'全量回归测试', kind:'Bash', status:exitState(complete ? 0 : null),
+    seconds:134 + frame, count, summary:complete ? '1,655 项全部通过' : `${formatCount(count)} / 1,655`,
+    note:complete ? '测试进程正常退出，未跳过任何用例。' : `已通过 ${formatCount(count)} 项，还剩 ${formatCount(1655-count)} 项。`,
+    log:[['0s','$ npm test'],['1s','> tsc -p tsconfig.json'],['8s','✓ TypeScript build'],['9s','> node --test test/*.test.mjs'],
+      ['14s','✓ CLI 参数校验'],['18s','✓ 终端按键与粘贴'],['26s','✓ 按会话恢复模型'],['35s','✓ 配置文件读写'],
+      ['41s','✓ 禁止向未选择的供应商转发密钥'],['52s','✓ 无默认模型时拒绝发送'],['1m04s','✓ 切换模型后保留思考等级'],
+      ['1m20s','✓ 并发子任务'],['1m54s','✓ 终端退出与恢复'], ...runs, ...(complete ? [['2m26s','✓ 1,655 passed · exit 0']] : [])]};
+}
+function review(frame) {
+  const step = Math.min(frame,activity.length);
+  const done = step === activity.length;
+  return {id:'job_3cd254bb', name:'review', title:'模型回退审查', kind:'子任务',status:done ? 'passed' : 'running',seconds:78+step,
+    summary:done ? '未发现额外请求' : activity[step],
+    note:done ? '原模型不可用时只走已保存的默认模型。未设置默认模型的用例发出了 0 次请求。' : '检查切换会话前后，请求实际发往哪一个模型。',
+    log:[['0s','读取 src/tui/session-models.ts'],['23s','读取 src/model-availability.ts'],['47s','检查 src/tui/services.ts'],
+      ...activity.slice(0,step+1).map((s,i)=>[elapsed(78+i),s]),...(done ? [['1m24s','✓ 默认模型限定回退验证通过']] : [])]};
+}
+const smoke = {id:'bg_d1ebf7a8',name:'smoke',title:'CLI 冒烟检查',kind:'Bash',status:exitState(1),seconds:7,
+  summary:'退出码 1 · 思考等级不符',note:'预期使用 high，实际读到 low。先核对模型单独保存的偏好，再检查默认值。',
+  log:[['0s','$ node check-thinking.mjs'],['1s','读取测试配置 settings.json'],['2s','启动 paco --no-project --offline'],['4s','model  paco-faux/thinker-b'],
+    ['5s','defaultThinkingLevel  high'],['5s','modelThinkingLevels[thinker-b]  low'],['6s','✗ AssertionError · thinking level'],['6s','− expected   high'],['6s','+ received   low'],['7s','✗ Process exited with code 1']]};
+// Actual nonzero exit observed in the isolated CLI session. No command is executed here.
+const recordedFailure = {id:'bg_69f26d72',name:'smoke',title:'CLI 退出码检查',kind:'Bash',status:exitState(1),seconds:0,
+  summary:'退出码 1',note:'命令输出了预设的错误信息，随后以退出码 1 结束。',
+  log:[['0s',"$ printf 'expected high, received low\\n'; exit 1"],['0s','expected high, received low'],['0s','✗ Process exited with code 1']]};
+const resume = {id:'job_9a44f081',name:'history',title:'会话恢复验证',kind:'子任务',status:'passed',seconds:18,
+  summary:'8 项检查通过',note:'恢复后，模型、思考等级及原始对话都与保存时一致。',
+  log:[['0s','建立独立会话 live-test'],['3s','✓ 保存模型与思考等级'],['6s','✓ paco -c 恢复最近会话'],['9s','✓ paco --session live-test'],['12s','✓ /new 继承当前选择'],['14s','✓ /resume 还原目标模型'],['15s','✓ /fork 保留分支设置'],['16s','✓ /clone 不修改原件'],['18s','✓ 全局配置未改动']]};
+const files = [
+  {path:'src/tui/session-models.ts', lines:['/new 继承当前会话选择','/resume 按目标会话的记录恢复','/fork 和 /clone 使用分支位置的选择']},
+  {path:'src/model-availability.ts',lines:['核对完整 provider/id','仅允许切回已保存的默认模型','没有可用默认模型时等待手动选择']},
+  {path:'src/tui/services.ts',lines:['创建会话前解析模型','处理命令行覆盖和历史模型','限定临时 API 密钥的供应商']}
+];
+function jobsFor(scene,frame) {
+  if (scene === 'chat') return [];
+  if (scene === 'failure') return [recordedFailure];
+  const at = scene === 'history' ? endFrame : frame;
+  return [suite(at),review(at),smoke,resume];
+}
+function counts(jobs) {
+  const result = {running:0,failed:0,passed:0};
+  for (const job of jobs) result[job.status]++;
+  return result;
+}
+function findJob(jobs,reference) {
+  const ref = reference.trim().replace(/^@/,'').toLowerCase();
+  return jobs.find(job => job.id === ref || job.name === ref);
+}
+function backKind(depth,search) {
+  if (search) return '取消搜索';
+  return depth > 1 ? '返回' : '关闭';
+}
+const escapeHTML = value => String(value).replace(/[&<>"']/g, chr => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[chr]));
+function highlight(text,query) {
+  if (!query) return escapeHTML(text);
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.split(new RegExp(`(${literal})`,'giu')).map((piece,i)=>i%2 ? `<mark>${escapeHTML(piece)}</mark>` : escapeHTML(piece)).join('');
+}
+
+const $ = selector => document.querySelector(selector);
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#${name}"/></svg>`;
+const draft = $('#draft');
+const feed = $('#feed');
+const scene = $('#scene');
+const session = { frame:0, timer:null, version:'modern', expanded:false };
+const items = () => jobsFor(scene.value,session.frame);
+const isParallel = () => scene.value === 'parallel';
+const isArchive = () => scene.value === 'history';
+const control = (action,text,classes='') => `<button class="${classes}" data-do="${action}">${text}</button>`;
+const hint = (key,label) => `<span><kbd>${key}</kbd> ${label}</span>`;
+const stateLabel = status => `<span class="task-state ${status}">${icon(status)}${stateName[status]}</span>`;
+const link = label => `<span class="action-link">${label}${icon('right')}</span>`;
+function taskSummary(job) {
+  if (job.status !== 'running' || !job.count) return escapeHTML(job.summary);
+  return `<span class="progress-text"><span class="segments" aria-hidden="true"><i style="width:${100 * job.count / progress.at(-1)}%"></i></span>${job.summary}</span>`;
+}
+function taskRow(job) {
+  return control(`job:${job.name}`, `${stateLabel(job.status)}<span class="job-title">${job.title}</span>
+    <span class="detail">${taskSummary(job)}</span><time>${elapsed(job.seconds)}</time>${icon('right')}`, 'task-row');
+}
+function signals(jobs) {
+  const n = counts(jobs);
+  return ['running','failed','passed'].filter(s => n[s]).map(s => `<span class="${s}">${n[s]} ${stateName[s]}</span>`).join('');
+}
+function playLabel() {
+  if (session.timer !== null) return ['pause','暂停'];
+  return session.frame === endFrame ? ['replay','重播'] : ['play','播放'];
+}
+function paintPlayer() {
+  const [action,text] = playLabel();
+  document.body.classList.toggle('playing',session.timer !== null);
+  for (const b of document.querySelectorAll('[data-do="play"]')) {
+    b.hidden = !isParallel();
+    b.title = text + '任务进度';
+    b.setAttribute('aria-label',b.title);
+    b.innerHTML = `${icon(action)}<span>${text}</span>`;
+  }
+}
+function pause() {
+  clearInterval(session.timer);
+  session.timer = null;
+}
+function play() {
+  if (!isParallel()) return;
+  if (session.timer !== null) {
+    pause();
+    paintPlayer();
+    return;
+  }
+  if (session.frame === endFrame) session.frame = 0;
+  session.timer = setInterval(() => {
+    session.frame++;
+    if (session.frame === endFrame) pause();
+    refresh();
+  }, 1000);
+  refresh();
+}
+const prompts = {
+  parallel:'核对模型回退和会话恢复，跑一下全量测试。',
+  failure:'核对 CLI 和配置，检查会话恢复。',
+  history:'核对模型回退和会话恢复，跑一下全量测试。',
+  chat:'我退出 Paco 之后，怎么恢复这次会话？'
+};
+const question = text => `<div class="question"><span class="prompt">❯</span><span>${escapeHTML(text)}</span></div>`;
+const answer = html => `<div class="answer"><span class="spark" aria-hidden="true">◆</span>${html}</div>`;
+function readFiles() {
+  const toggle = `<button class="file-call" data-do="files" aria-expanded="${session.expanded}">${icon('files')}
+    <span class="label">读取 3 个文件</span><span class="paths">session-models.ts · model-availability.ts · services.ts</span>
+    <time>28ms</time>${icon(session.expanded ? 'down' : 'right')}</button>`;
+  if (!session.expanded) return toggle;
+  return toggle + `<div class="files">${files.map((f,i)=>control(`file:${i}`,`<span dir="ltr">${f.path}</span>${link('查看输出')}`,'code-file')).join('')}</div>`;
+}
+function failureNotice(job) {
+  return control('job:smoke',`${icon('failed')}<b>${job.title}失败</b><span class="error-text">expected high, received low</span>${link('查看日志')}`,'notification');
+}
+function transcript(jobs) {
+  if (!jobs.length) return answer('<p>退出时，Paco 会显示已保存的会话 ID 和恢复命令。</p><p>在同一目录运行 <code>paco -c</code> 可继续最近一次会话。要恢复指定会话，可以用 <code>paco --session live-test</code>。</p>');
+  if (scene.value === 'failure') return `<div class="tools">${control('job:smoke',`<span class="command">${escapeHTML(recordedFailure.log[0][1])}</span><time class="failed">exit 1</time>${icon('right')}`,'file-call')}${failureNotice(recordedFailure)}</div>` + answer('<p>后台命令以 <strong>退出码 1</strong> 结束。上面保留了它输出的原文。</p>');
+  const running = counts(jobs).running;
+  const start = isArchive() ? '已恢复历史会话，以下是上次保存的结果。' : '我会并行检查模型回退、会话恢复和 CLI 启动配置，同时跑全量测试。';
+  const group = control('batch',`${icon('tasks')}<strong>并行任务</strong><span class="count">${jobs.length} 项</span>${link('任务详情')}`,'group-title');
+  const end = running ? '' : answer('<p><strong>全量测试 1,655 项通过。</strong> 模型回退和会话恢复符合预期。</p><p>另有一项 CLI 冒烟检查失败，测试模型保存了单独的 <code>low</code> 设置。</p>');
+  return answer(start) + `<div class="tools">${readFiles()}<div class="group">${group}
+    <div class="task-table">${jobs.map(taskRow).join('')}</div></div>${failureNotice(smoke)}</div>` + end;
+}
+// The comparison replays the old rendering of a nonzero exit. It never supplies the new UI's state.
+function legacyTranscript(jobs) {
+  if (!jobs.length) return transcript(jobs);
+  const row = (action,cmd,tail) => control(action,`<span>├─</span><span class="legacy-name">${cmd}</span><span> ${tail}</span><span class="legacy-end">····</span>`,'legacy-row');
+  const n = counts(jobs);
+  const failed = jobs.find(job=>job.status === 'failed');
+  const command = escapeHTML(failed.log[0][1]);
+  const tools = jobs.length > 1 ? [row('job:review','◆ task @review "模型回退审查"','· 1 turns · 1 lines · job_3cd254bb'),
+    row('batch','◆ task "2 tasks"','· job_9a44f081 (history) completed · 1 turns'),
+    row('status','◆ status all',`· ${n.running} running, ${jobs.length - n.running} completed`),
+    row('wait','◆ wait review, history','· job_3cd254bb (review) · 1 turns, 0 ste')].join('') : '';
+  return `<div class="classic">${tools}${row('job:smoke',command,'')}<div class="old-msg">│   检查结束。请查看后台命令的退出码。</div><div>╰─ Worked for 0.5s</div><div class="legacy-notice"><div>✓ ${failed.id} exited with code 1 after ${elapsed(failed.seconds)}: ${command.slice(2)}</div>◐ expected high, received low<br>◐ Full log: ~/.paco/runtime/dispatch/bg/${failed.id}.log<br>◐ task_status({ id: "${failed.id}" }) for more output.</div></div>`;
+}
+function footer(jobs) {
+  const n = counts(jobs);
+  const wait = n.running ? `等待 ${n.running} 项任务` : '本轮检查结束';
+  $('#activity').innerHTML = jobs.length > 1 ? control('wait',`${icon(n.running ? 'running' : 'tasks')}<span class="summary">${isArchive() ? '历史任务' : wait}</span><span class="muted aux">· ${elapsed(jobs[0].seconds)}</span>${icon('right')}`,`activity-text ${n.running ? 'running' : ''}`) : '';
+  const head = `<span class="summary">Tasks ${jobs.length}</span>`;
+  $('#taskFooter').innerHTML = control('status',`${head}${signals(jobs)}${icon('right')}`,'signals');
+  $('.fold-hint').hidden = jobs.length < 2 || session.version === 'classic';
+  $('.fold-hint').innerHTML = `<kbd>Ctrl O</kbd> ${session.expanded ? '收起' : '展开'}`;
+}
+function renderSession() {
+  const jobs = items();
+  const focused = document.activeElement;
+  const scroll = feed.scrollTop;
+  const finishedAtBottom = session.frame === endFrame && feed.scrollHeight - scroll <= feed.clientHeight + 1 && !floating.current;
+  const turn = $('#turn');
+  const token = focused.dataset.do;
+  const previous = focused.closest('#turn,#activity,#taskFooter');
+  turn.innerHTML = question(prompts[scene.value]) + (session.version === 'classic' ? legacyTranscript(jobs) : transcript(jobs));
+  footer(jobs);
+  if (previous && token) previous.querySelector(`[data-do="${token}"]`)?.focus({preventScroll:true});
+  feed.scrollTop = finishedAtBottom ? feed.scrollHeight : scroll;
+  paintPlayer();
+}
+
+// Pages describe content and local actions. The window owns navigation and input.
+const commands = [
+  ['/tasks','查看本次会话的任务','status'],
+  ['/board','查看协作消息','board'],
+  ['/tasks @review','按名称查看任务','job:review']
+];
+const searchButton = () => control('search',`${icon('search')}搜索`,'pane-action');
+const playButton = () => isParallel() ? control('play','','play-control') : '';
+const tabs = (page,number) => ['Tasks','Board'].map((name,i) =>
+  `<button class="tab" data-do="tab:${name}" aria-pressed="${name === page.tab}">${name}${i ? '' : `<span class="total">${number}</span>`}</button>`).join('');
+const empty = text => `<div class="empty">${text}</div>`;
+const sameText = (text,query) => text.toLowerCase().includes(query.toLowerCase());
+function filterJobs(page) {
+  const all = items();
+  if (page.scope === 'wait') return all.filter(job => ['tests','review'].includes(job.name));
+  return all;
+}
+function boardPost(job) {
+  return control(`job:${job.name}`,`<span class="post"><b>@${job.name}</b>${escapeHTML(job.summary)}</span><time>${elapsed(job.seconds)}</time>${icon('right')}`,'board-post');
+}
+function collection(page) {
+  const all = filterJobs(page);
+  const board = page.tab === 'Board';
+  const group = board ? all.filter(job=>job.kind === '子任务') : all;
+  const matches = group.filter(job=>sameText([job.title,job.name,job.id,job.summary,stateName[job.status]].join(' '),page.query));
+  const render = board ? boardPost : taskRow;
+  const body = matches.length ? `<div class="${board ? 'list-content' : 'task-table'}">${matches.map(render).join('')}</div>` :
+    empty(page.query ? '没有匹配的结果' : board ? '暂无协作消息' : '本次会话还没有任务');
+  return {
+    title: {wait:'等待记录',batch:'并行任务',all:'会话任务'}[page.scope],
+    toolbar:`<div class="list-top"><div class="actions">${tabs(page,all.length)}</div>${searchButton()}</div>`,
+    body, rows:'.task-row,.board-post', hits:matches.length,
+    hints:hint('↑ ↓','选择')+hint('Enter','详情')+(page.search ? '' : `<span class="aux">${hint('Tab','切换')}</span>`), extra:playButton()
+  };
+}
+function commandPage() {
+  const available = commands.filter(([, , action]) => action !== 'job:review' || items().some(j=>j.name === 'review'));
+  const options = available.map(([cmd,desc,action])=>control(action,`<code>${cmd}</code>${desc}`,'sample')).join('');
+  return {title:'命令',size:'small',body:`<div class="list-content">${options}</div>`,rows:'.sample',hints:hint('↑ ↓','选择')+hint('Enter','打开')};
+}
+function logData(page) {
+  if (page.kind === 'file') {
+    const file = files[page.fileIndex];
+    return {title:file.path, parent:'读取结果', lines:file.lines.map((line,i)=>[String(i+1),line])};
+  }
+  const job = findJob(items(),page.ref);
+  if (!job) return {title:'找不到任务',message:`这次会话没有任务 ${escapeHTML(page.ref)}。可通过 /tasks 查看已有记录。`};
+  const info = {title:job.title,parent:job.kind,job,lines:job.log};
+  if (isArchive() && job.name === 'review') return {...info, message:'会话中只保留了结果摘要。子任务的运行记录未恢复，无法显示完整输出。'};
+  return info;
+}
+function overview(job) {
+  if (!job) return '';
+  return `<div class="summary-body"><div class="title-line"><div class="outcome">${taskSummary(job)}</div>${stateLabel(job.status)}</div>
+    <div class="facts"><span>@${job.name}</span><span>${job.id}</span><time>${elapsed(job.seconds)}</time></div>
+    <p class="explain">${escapeHTML(job.note)}</p></div>`;
+}
+function logLine([stamp,text],query) {
+  let style = '';
+  if (/^[✗−]/.test(text)) style = 'failed';
+  if (text.startsWith('✓')) style = 'passed';
+  if (text.startsWith('+')) style = 'active';
+  const match = query && sameText(text,query) ? ' match' : '';
+  return `<div class="log-line${match}"><span class="stamp">${stamp}</span><span class="raw ${style}">${highlight(text,query)}</span></div>`;
+}
+function detail(page) {
+  const {title,parent,job,lines,message} = logData(page);
+  const summary = overview(job);
+  if (message) return {title,parent,body:summary + empty(message),hints:hint('Esc',page.origin)};
+  const live = job?.status === 'running';
+  const follow = live && !page.search ? control('follow',page.follow ? '暂停跟随' : '跟随输出','pane-action') : '';
+  const toolbar = `<div class="log-head"><span>${job ? '运行日志' : '文件摘要'}</span><div class="actions">${follow}${searchButton()}${control('copy',`${icon('copy')}复制`,'pane-action')}</div></div>`;
+  const body = summary + `<div class="log">${lines.map(l=>logLine(l,page.query)).join('')}</div>`;
+  return {title,parent,toolbar,body,size:'wide',hints:hint('↑ ↓','滚动')+hint('/','搜索')+`<span class="aux">${hint('G','末行')}</span>`,extra:live ? playButton() : ''};
+}
+function pageContent(page) {
+  if (page.kind === 'list') return collection(page);
+  if (page.kind === 'commands') return commandPage();
+  return detail(page);
+}
+
+const usesModifier = event => event.isComposing || event.ctrlKey || event.metaKey || event.altKey;
+class FloatingWindow {
+  stack = [];
+  dialog = $('#window');
+  pane = $('#pane');
+  get current() { return this.stack.at(-1); }
+  constructor() {
+    this.dialog.addEventListener('cancel',event=>{ event.preventDefault(); this.back(); });
+    this.dialog.addEventListener('keydown',event=>this.onKey(event));
+    this.pane.addEventListener('wheel',event=>{ if (event.deltaY < 0) this.stopFollowing(); },{passive:true});
+    this.pane.addEventListener('touchstart',()=>this.stopFollowing(),{passive:true});
+    this.pane.addEventListener('scroll',()=>{
+      if (this.pane.scrollHeight - this.pane.scrollTop - this.pane.clientHeight > 4) this.stopFollowing();
+    });
+    this.dialog.addEventListener('input',event=>{
+      if (event.target.id !== 'query') return;
+      Object.assign(this.current,{query:event.target.value, index:0});
+      this.paint('filter');
+    });
+  }
+  push(descriptor) {
+    if (this.current) this.current.scroll = this.pane.scrollTop;
+    const page = {...descriptor, query:'', search:false, index:0, scroll:0, follow:false, origin:this.current ? '返回' : '关闭'};
+    this.stack.push(page);
+    if (!this.dialog.open) this.dialog.showModal();
+    this.paint('open');
+  }
+  close() {
+    this.stack.length = 0;
+    this.dialog.close();
+    this.pane.replaceChildren();
+    $('#pageTools').replaceChildren();
+    $('#keys').replaceChildren();
+    draft.focus({preventScroll:true});
+  }
+  back() {
+    const page = this.current;
+    if (!page) return;
+    if (page.search) {
+      const selected = this.rows()[page.index]?.dataset.do;
+      Object.assign(page,{search:false,query:'',index:page.savedIndex});
+      this.paint('return');
+      const restored = this.rows().findIndex(r=>r.dataset.do === selected);
+      if (restored >= 0) this.select(restored);
+    } else if (this.stack.length > 1) {
+      this.stack.pop();
+      this.paint('return');
+    } else this.close();
+  }
+  search() {
+    const page = this.current;
+    if (!page.search && this.content.toolbar) {
+      Object.assign(page,{search:true,scroll:this.pane.scrollTop,savedIndex:page.index,index:0,follow:false});
+      this.paint('filter');
+    }
+    $('#query')?.focus();
+  }
+  tab(name) {
+    const page = this.current;
+    if (page.kind !== 'list' || page.tab === name) return;
+    const previous = {index:page.index,scroll:this.pane.scrollTop};
+    Object.assign(page,{tab:name,index:page.other?.index ?? 0,scroll:page.other?.scroll ?? 0,other:previous,search:false,query:''});
+    this.paint('return');
+  }
+  rows() { return this.content.rows ? [...this.pane.querySelectorAll(this.content.rows)] : []; }
+  select(index,reason='navigate') {
+    const rows = this.rows();
+    if (!rows.length) return;
+    const i = Math.min(rows.length-1,Math.max(index,0));
+    this.current.index = i;
+    rows.forEach((row,n)=>{
+      row.classList.toggle('selected',n===i);
+      row.setAttribute('aria-current',String(n===i));
+      row.tabIndex = -1;
+    });
+    if (reason === 'navigate') rows[i].scrollIntoView({block:'nearest'});
+  }
+  showMatch(step) {
+    const page = this.current;
+    const matches = this.pane.querySelectorAll('.match');
+    if (matches.length) {
+      page.index = (page.index+step+matches.length)%matches.length;
+      this.pane.querySelector('.hit')?.classList.remove('hit');
+      matches[page.index].classList.add('hit');
+      if (step || page.query) matches[page.index].scrollIntoView({block:'nearest'});
+    }
+    const label = matches.length ? `${page.index+1} / ${matches.length}` : '无匹配';
+    $('#hits').textContent = page.query ? label : '';
+  }
+  stopFollowing() {
+    if (!this.current?.follow) return;
+    this.current.follow = false;
+    const b = $('#window [data-do="follow"]');
+    if (b) b.textContent = '跟随输出';
+  }
+  heading(page,view) {
+    const nav = backKind(this.stack.length,page.search);
+    this.dialog.dataset.size = view.size || 'standard';
+    $('#window-title').innerHTML = (view.parent ? `<span class="parent">${view.parent}</span>` : '') + escapeHTML(view.title);
+    $('#pop').hidden = nav !== '返回';
+    $('#esc span').textContent = nav;
+  }
+  toolbar(page,view) {
+    if (!page.search) $('#pageTools').innerHTML = view.toolbar || '';
+    else if (!$('#query')) {
+      const placeholder = view.rows ? '搜索任务名称、状态或 ID' : '搜索输出';
+      $('#pageTools').innerHTML = `<div class="search-box">${icon('search')}<input id="query" autocomplete="off" aria-label="${placeholder}" placeholder="${placeholder}"><span id="hits" role="status"></span></div>`;
+      $('#query').value = page.query;
+    }
+    const hints = page.search && !view.rows ? hint('Enter','下一个')+`<span class="aux">${hint('Shift Enter','上一个')}</span>` : view.hints;
+    $('#keys').innerHTML = `<div class="hints">${hints}</div>${view.extra || ''}`;
+    paintPlayer();
+  }
+  restorePosition(page,view,scroll) {
+    this.pane.scrollTop = scroll;
+    if (view.rows) {
+      this.select(page.index,'restore');
+      if (page.search) $('#hits').textContent = `${view.hits} 项`;
+    } else if (page.search) this.showMatch(0);
+    if (page.follow) this.pane.scrollTop = this.pane.scrollHeight;
+  }
+  paint(reason) {
+    const page = this.current;
+    const scroll = reason === 'tick' ? this.pane.scrollTop : page.scroll;
+    const focused = document.activeElement.dataset.do;
+    const view = pageContent(page);
+    this.heading(page,view);
+    this.toolbar(page,view);
+    if (reason !== 'tick' || view.body !== this.content.body) this.pane.innerHTML = view.body;
+    this.content = view;
+    if (reason !== 'tick') (page.search ? $('#query') : this.pane).focus({preventScroll:true});
+    else if (focused) (this.dialog.querySelector(`[data-do="${focused}"]`) ?? this.pane).focus({preventScroll:true});
+    this.restorePosition(page,view,scroll);
+  }
+  navigate(key) {
+    const selected = this.current.index;
+    const rows = this.rows();
+    if (key === 'Enter') return rows[selected]?.click();
+    if (key === 'Home' || key === 'End') return this.select(key === 'Home' ? 0 : rows.length-1);
+    this.select(selected + (key === 'ArrowDown' || key === 'j' ? 1 : -1));
+  }
+  switchTab(event) {
+    const page = this.current;
+    if (page.kind !== 'list' || page.search || event.shiftKey || event.target !== this.pane) return;
+    event.preventDefault();
+    this.tab(page.tab === 'Tasks' ? 'Board' : 'Tasks');
+  }
+  readKey(event) {
+    const {key,target,shiftKey} = event;
+    if (!['Enter','ArrowUp','ArrowDown'].includes(key)) return;
+    event.preventDefault();
+    if (this.content.rows) this.navigate(key);
+    else if (target.id === 'query') this.showMatch(shiftKey || key === 'ArrowUp' ? -1 : 1);
+  }
+  move(event) {
+    const {key} = event;
+    if (this.content.rows && ['Enter','ArrowDown','ArrowUp','j','k','Home','End'].includes(key)) {
+      event.preventDefault();
+      this.pane.focus({preventScroll:true});
+      this.navigate(key);
+      return;
+    }
+    const step = {j:25,k:-25,ArrowDown:25,ArrowUp:-25,PageDown:this.pane.clientHeight,PageUp:-this.pane.clientHeight,G:this.pane.scrollHeight,End:this.pane.scrollHeight,Home:-this.pane.scrollHeight}[key];
+    if (!step) return;
+    event.preventDefault();
+    this.stopFollowing();
+    this.pane.scrollTop += step;
+  }
+  onKey(event) {
+    const {key,target} = event;
+    if (usesModifier(event)) return;
+    if (key === 'Escape') { event.preventDefault(); return this.back(); }
+    if (key === 'Tab') return this.switchTab(event);
+    if (target.id === 'query') return this.readKey(event);
+    if (target.tagName === 'BUTTON' && ['Enter',' '].includes(key)) return;
+    if (key === '/') { event.preventDefault(); return this.search(); }
+    if (key === 'q') { event.preventDefault(); return this.back(); }
+    this.move(event);
+  }
+}
+const floating = new FloatingWindow();
+function refresh() {
+  renderSession();
+  if (floating.current) floating.paint('tick');
+}
+
+function resizeDraft() {
+  draft.style.height = 'auto';
+  draft.style.height = `${draft.scrollHeight}px`;
+  $('#send').disabled = !draft.value.trim();
+}
+function submit() {
+  const text = draft.value.trim();
+  if (!text) return;
+  draft.value = '';
+  resizeDraft();
+  if (text === '/') return act('commands');
+  const match = text.match(/^\/tasks(?:\s+(.+))?$/);
+  if (match?.[1]) return floating.push({kind:'job',ref:match[1]});
+  if (match) return act('status');
+  if (text === '/board') return act('board');
+  const reply = text.startsWith('/') ? '本地演示支持 /tasks、/tasks 名称 和 /board。' : '这条消息只显示在本地原型里，没有发送给模型。';
+  $('#responses').insertAdjacentHTML('beforeend',question(text)+answer(reply));
+  feed.scrollTop = feed.scrollHeight;
+  draft.focus();
+}
+function changeLevel() {
+  const levels = ['off','low','medium','high'];
+  const button = $('#level');
+  button.textContent = levels[(levels.indexOf(button.textContent)+1)%levels.length];
+}
+function updateTheme(next) {
+  document.documentElement.dataset.theme = next;
+  const dark = next === 'dark';
+  const button = $('#theme');
+  button.title = dark ? '切换到浅色' : '切换到深色';
+  button.setAttribute('aria-label',button.title);
+  button.innerHTML = icon(dark ? 'sun' : 'moon');
+}
+function version(name) {
+  session.version = name;
+  for (const b of document.querySelectorAll('.switch button')) b.setAttribute('aria-pressed',String(b.dataset.do === name));
+  renderSession();
+  feed.scrollTop = 0;
+}
+async function copyOutput(button) {
+  const page = floating.current;
+  const text = logData(page).lines.map(([stamp,line])=>`${stamp}  ${line}`).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = '已复制';
+  } catch {
+    if (page !== floating.current) return;
+    const selection = window.getSelection();
+    selection.selectAllChildren($('#pane .log'));
+    button.textContent = '请手动复制';
+  }
+}
+function showTasks(scope,tab='Tasks') {
+  floating.push({kind:'list',tab,scope});
+}
+const actions = {
+  batch:()=>showTasks('batch'), wait:()=>showTasks('wait'), status:()=>showTasks('all'), board:()=>showTasks('all','Board'),
+  job:ref=>floating.push({kind:'job',ref}), file:id=>floating.push({kind:'file',fileIndex:Number(id)}),
+  commands:()=>floating.push({kind:'commands'}), tab:name=>floating.tab(name),
+  copy:(_,button)=>copyOutput(button), back:()=>floating.back(), close:()=>floating.close(), search:()=>floating.search(),
+  follow:()=>{ floating.current.follow = !floating.current.follow; floating.paint('tick'); },
+  level:changeLevel, files:()=>{ session.expanded = !session.expanded; renderSession(); }, send:submit,
+  classic:()=>version('classic'), modern:()=>version('modern'), play,
+  theme:()=>updateTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
+  split:(_,button)=>{
+    button.setAttribute('aria-pressed',String(document.body.classList.toggle('split')));
+    resizeDraft();
+  }
+};
+function act(action,button) {
+  const [name,arg] = action.split(':');
+  return actions[name](arg,button);
+}
+document.addEventListener('click',event=>{
+  const button = event.target.closest('button[data-do]');
+  if (!button) return;
+  if (floating.current) {
+    if (!floating.dialog.contains(button)) return;
+    const index = floating.rows().indexOf(button);
+    if (index >= 0) floating.select(index,'click');
+  }
+  act(button.dataset.do,button);
+});
+document.addEventListener('keydown',event=>{
+  if (event.defaultPrevented || event.isComposing || floating.current || event.target === scene) return;
+  if (event.ctrlKey && event.key.toLowerCase() === 'o' && !$('.fold-hint').hidden) {
+    event.preventDefault();
+    act('files');
+  } else if (event.key === '/' && event.target !== draft) {
+    event.preventDefault();
+    act('commands');
+  }
+});
+draft.addEventListener('keydown',event=>{
+  if (event.isComposing) return;
+  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
+  if (event.key === 'Tab' && event.shiftKey) { event.preventDefault(); changeLevel(); }
+});
+draft.addEventListener('input',resizeDraft);
+window.addEventListener('resize',resizeDraft);
+scene.addEventListener('change',()=>{
+  pause();
+  session.frame = 0;
+  session.expanded = false;
+  $('#responses').replaceChildren();
+  renderSession();
+  feed.scrollTop = 0;
+});
+updateTheme('dark');
+resizeDraft();
+renderSession();
+</script>
+</body>
+</html>
