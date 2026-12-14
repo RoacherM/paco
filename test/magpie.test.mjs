@@ -40,7 +40,7 @@ function run(command, args, options) {
       clearTimeout(timer);
       const combinedOut = fd3 ? `${fd3}${stdout}` : stdout;
       if (code === 0) resolve({ stdout: combinedOut, stderr });
-      else reject(new Error(`Command failed (${code ?? signal}): ${args.join(" ")}\n${combinedOut}\n${stderr}`));
+      else reject(Object.assign(new Error(`Command failed (${code ?? signal}): ${args.join(" ")}\n${combinedOut}\n${stderr}`), { stdout: combinedOut, stderr }));
     });
   });
 }
@@ -700,19 +700,27 @@ test("a gateway that is not running is named when settings or a pattern select M
     if (other) fixture.otherProvider(server.baseUrl);
     return fixture;
   };
-  // Another provider is available: the run goes on with it, and says why it is not Magpie.
-  const fallback = await cliRun(withSettings(magpieDefault, true), printArgs);
-  assert.equal(fallback.stdout.trim(), "MAGPIE_OK 你好");
-  assert.match(fallback.stderr, notRunning);
+  // A configured but unavailable default must not send the prompt to a different provider.
+  await assert.rejects(cliRun(withSettings(magpieDefault, true), printArgs), (error) => {
+    assert.match(error.stderr, notRunning);
+    assert.match(error.stderr, /Default model "magpie\/claude\/claude-opus-test" unavailable/);
+    assert.equal(error.stdout, "");
+    assert.equal(server.state.requests.filter(request => request.body).length, 0);
+    return true;
+  });
   // Nothing else to use.
   await assert.rejects(cliRun(withSettings(magpieDefault, false), printArgs), notRunning);
   await assert.rejects(cliRun(withSettings({}, false), printArgs), notRunning);
   // A scope pattern that matches nothing because the list is missing.
-  const scoped = await cliRun(withSettings({}, true), ["--models", "magpie/claude/*", ...printArgs]);
-  assert.match(scoped.stderr, notRunning);
-  assert.match(scoped.stderr, /Warning: No models match pattern "magpie\/claude\/\*"/);
-  // The task worker, model from settings.
-  const fixture = withSettings(magpieDefault, false);
+  await assert.rejects(cliRun(withSettings({}, true), ["--models", "magpie/claude/*", ...printArgs]), (error) => {
+    assert.match(error.stderr, notRunning);
+    assert.match(error.stderr, /Warning: No models match pattern "magpie\/claude\/\*"/);
+    assert.match(error.stderr, /No default model set/);
+    assert.equal(error.stdout, "");
+    return true;
+  });
+  // A worker without an explicit override follows the same default-only rule.
+  const fixture = withSettings(magpieDefault, true);
   const capsulePath = join(fixture.home, "capsule.json");
   writeFileSync(capsulePath, JSON.stringify(taskCapsule(fixture, { systemPrompt: "" })));
   // In the worker's reported error (what the task tool passes on), not only on stderr.
@@ -720,6 +728,7 @@ test("a gateway that is not running is named when settings or a pattern select M
     run(process.execPath, [worker, capsulePath], { cwd: fixture.home, env: fixture.env, timeout: 25000, stdio: ["pipe", "pipe", "pipe", "pipe"] }),
     new RegExp(`"error":"No model available; Model list refresh failed for magpie: Magpie is not running at ${absent}`),
   );
+  assert.deepEqual(server.state.requests.filter(request => request.body), []);
 });
 
 // The catalog saved at startup must not leave Pi's store needing its lock again: rpc refreshes in
@@ -782,6 +791,15 @@ test("a /login API key is used for discovery and inference; --api-key replaces i
   assert.doesNotMatch(store, /stored-key|runtime-key/);
 });
 
+test("print requests high by default and respects an explicit lower level on the wire", async (t) => {
+  const server = await serverFor(t);
+  const fixture = setup(t, server.baseUrl);
+  const args = ["--model", "magpie/codex/gpt-test", "--no-tools", "--no-session", "-p", "hi"];
+  await cliRun(fixture, args);
+  await cliRun(fixture, ["--thinking", "low", ...args]);
+  assert.deepEqual(server.state.requests.filter(r => r.url === "/v1/responses").map(r => r.body.reasoning.effort), ["high", "low"]);
+});
+
 test("isolated Task worker calls Magpie, and refreshes the catalog like every other run", async (t) => {
   const server = await serverFor(t);
   const fixture = setup(t, server.baseUrl);
@@ -794,8 +812,13 @@ test("isolated Task worker calls Magpie, and refreshes the catalog like every ot
     assert.equal(events.at(-1).output, "MAGPIE_OK 你好");
     assert.equal(existsSync(capsulePath), false);
   };
-  await runWorker("magpie/claude/claude-opus-test");
+  await runWorker("magpie/codex/gpt-test");
   assert.equal(catalogRequests(server).length, 1);
+  assert.equal(server.state.requests.find(r => r.url === "/v1/responses").body.reasoning.effort, "high");
+  server.state.requests.length = 0;
+  await runWorker("magpie/claude/claude-opus-test:low");
+  assert.equal(catalogRequests(server).length, 1);
+  assert.equal(server.state.requests.find(r => r.url.startsWith("/v1/messages"))?.body.output_config?.effort, "low");
   fixture.otherProvider(server.baseUrl);
   server.state.requests.length = 0;
   await runWorker("other/echo");

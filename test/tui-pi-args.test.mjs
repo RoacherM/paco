@@ -291,7 +291,21 @@ function startedModel(f, args) {
   return { model: `${model.provider}/${model.id}`, thinkingLevel, stderr: result.stderr };
 }
 
+test("Paco defaults to high only when the model and user settings allow it", (t) => {
+  const f = reasoningFixture(t);
+  assert.equal(startedModel(f, []).thinkingLevel, "high");
+  assert.equal(startedModel(fixture(t), []).thinkingLevel, "off");
+  const settings = join(f.home, ".paco", "state", "settings.json");
+  assert.equal(existsSync(settings), false);
+  writeFileSync(settings, JSON.stringify({ defaultThinkingLevel: "low", modelThinkingLevels: { "paco-faux/thinker-b": "off" } }));
+  assert.equal(startedModel(f, ["--model", "paco-faux/thinker-a"]).thinkingLevel, "low");
+  assert.equal(startedModel(f, ["--model", "paco-faux/thinker-b"]).thinkingLevel, "off");
+  assert.equal(startedModel(f, ["--model", "paco-faux/thinker-b", "--thinking", "minimal"]).thinkingLevel, "minimal");
+});
+
 for (const [args, expected] of [
+  [["--model", "paco-faux/thinker-b"], "high"],
+  [["--models", "paco-faux/thinker-b"], "high"],
   [["--model", "paco-faux/thinker-b", "--thinking", "high"], "high"],
   [["--model", "paco-faux/thinker-b:low"], "low"],
   [["--model", "paco-faux/thinker-b:low", "--thinking", "high"], "high"],

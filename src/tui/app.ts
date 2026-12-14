@@ -31,6 +31,7 @@ import { errorText } from "./errors.js";
 import { viewTextChip } from "./chip-view.js";
 import { createExtensionUIContext, type HostSurface } from "./ext-host.js";
 import { readGitBranch } from "../git-branch.js";
+import { modelChoiceRequired, reconcileModel } from "../model-availability.js";
 import { pasteUnreadableImagePath } from "./key-handlers.js";
 import { installKeybindings } from "./keybindings.js";
 import { createKeyActions } from "./keys.js";
@@ -42,6 +43,7 @@ import { imagesFor } from "./queued-messages.js";
 import { configureHttp } from "./services.js";
 import { showHardwareCursor } from "./settings-command.js";
 import { confirmMissingSessionCwd, missingSessionCwdIssue, runResume } from "./session-commands.js";
+import { afterCatalogChange } from "./session-models.js";
 import { Transcript } from "./transcript.js";
 
 export interface TuiAppOptions {
@@ -177,7 +179,7 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
     const stats = session.getSessionStats();
     const context = session.getContextUsage();
     const model = session.model;
-    const hasModel = model !== undefined && runtime.services.modelRuntime.getAvailableSnapshot().length > 0;
+    const hasModel = model !== undefined && model.provider !== "unknown" && runtime.services.modelRuntime.getAvailableSnapshot().length > 0;
     return aggregateStatusLineStats({
       tokens: stats.tokens,
       cost: stats.cost,
@@ -194,6 +196,7 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
   }
   const prompt = new PromptFrame(theme, editor, (width) => {
     try {
+      if (statusLineFormatter === defaultStatusLine && modelChoiceRequired(session)) return "no model · /model";
       return statusLineFormatter(statusLineStats(), width) ?? "";
     } catch (error) {
       // An extension's formatter runs inside render(); it must not take the screen down with it.
@@ -997,6 +1000,7 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
       await session.reload({ beforeSessionStart: () => transcript.reset(session) });
       // Re-registering extension providers on reload can race an un-awaited auth refresh, same as bind().
       await runtime.services.modelRuntime.refresh({ allowNetwork: false });
+      await afterCatalogChange(commandHost);
       keybindings.reload();
       // Pi's handleReloadCommand: applyRuntimeSettings after session.reload() re-read settings.json.
       applyRuntimeSettings();
@@ -1198,6 +1202,8 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
     transcript.noteImageLabels(text);
     if (!isExtensionCommand) warnUnattachedImages(text, images);
     try {
+      const issue = isExtensionCommand ? undefined : await reconcileModel(session);
+      if (issue) throw new Error(issue);
       await session.prompt(text, { images, ...(session.isStreaming ? { streamingBehavior: "followUp" as const } : {}) });
     } catch (error) {
       // No model, no auth: say why and keep the text, with its images.
@@ -1270,6 +1276,10 @@ export async function runTuiApp(options: TuiAppOptions): Promise<number> {
       if (phase === "quitting") break;
       const images = index === 0 ? options.initialImages ?? [] : [];
       try {
+        if (modelChoiceRequired(session)) {
+          if (!editor.getText()) editor.setText(editor.restoreDraftImages(message, images));
+          break;
+        }
         await session.prompt(message, images.length > 0 ? { images } : undefined);
       } catch (error) {
         transcript.notice(errorText(error), "error");

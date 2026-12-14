@@ -101,13 +101,13 @@ test("Esc closes /settings and gives the prompt its keys back (e2e K1: Shift+Tab
   const clipboard = join(env.root, "clipboard.txt");
   writeFileSync(clipboard, "PASTED-AFTER-SETTINGS");
   const { marks } = env.run([
-    ["waitReady"], ["waitFor", "thinker (medium)", { all: true }],
+    ["waitReady"], ["waitFor", "thinker (high)", { all: true }],
     ["type", "/settings"], ["key", "enter"], ["waitFor", "Type to search"], ["key", "esc"], ["wait", 150], ["mark", "closed"],
-    ["raw", "\x1b[Z"], ["waitFor", "thinker (high)"], ["mark", "cycled"],
+    ["raw", "\x1b[Z"], ["waitFor", "thinker (off)"], ["mark", "cycled"],
     ["key", "ctrl+v"], ["waitFor", "PASTED-AFTER-SETTINGS"], ["mark", "pasted"],
     ...quit,
   ], { env: { PACO_TEST_CLIPBOARD_FILE: clipboard } });
-  assert.match(after(marks, "closed", "cycled"), /thinker \(high\)/);
+  assert.match(after(marks, "closed", "cycled"), /thinker \(off\)/);
   assert.match(after(marks, "cycled", "pasted"), /❯ PASTED-AFTER-SETTINGS/);
 });
 
@@ -182,15 +182,16 @@ const openModelThinking = [
 test("Default thinking level per model (D29): the submenu saves a model's level, and switching to it applies it", (t) => {
   const env = makeEnv(t, { extension: "faux-two-reasoning-models.mjs" });
   const { marks } = env.run([
-    ["waitReady"], ["waitFor", "thinker-a (medium)", { all: true }], ["mark", "start"],
+    ["waitReady"], ["waitFor", "thinker-a (high)", { all: true }], ["mark", "start"],
     ...openModelThinking, ["mark", "models"],
     ["type", "thinker-b"], ["key", "enter"], ["waitFor", "Thinking Level for thinker-b [paco-faux]"], ["mark", "levels"],
     // off, minimal, low, medium, high: nothing saved yet, so "off" is selected.
-    ["key", "down"], ["key", "down"], ["key", "down"], ["key", "down"], ["key", "enter"],
+    ["key", "down"], ["key", "down"], ["key", "enter"],
     ["waitFor", "Per-Model Thinking Level"], ["mark", "saved"],
     ["key", "esc"], ["waitFor", "1 configured"], ["mark", "closed"],
     ["key", "esc"], ["wait", 150], ["mark", "prompt"],
-    ["type", "/model thinker-b"], ["key", "enter"], ["waitFor", "thinker-b (high)"], ["mark", "switched"],
+    ["type", "/model thinker-b"], ["key", "enter"], ["waitFor", "thinker-b (low)"], ["mark", "switched"],
+    ["type", "/model thinker-a"], ["key", "enter"], ["waitFor", "thinker-a (high)"], ["mark", "back"],
     ...quit,
   ]);
   const models = after(marks, "start", "models");
@@ -201,12 +202,13 @@ test("Default thinking level per model (D29): the submenu saves a model's level,
   assert.match(levels, /Step 2\/2 · Select default thinking level for this model/);
   assert.match(levels, /off +No reasoning[\s\S]*high +Deep reasoning/);
   assert.doesNotMatch(levels, /clear override/);
-  assert.match(after(marks, "levels", "saved"), /thinker-b \[paco-faux\] +high/);
-  assert.deepEqual(env.readSettings().modelThinkingLevels, { "paco-faux/thinker-b": "high" });
-  // Another model's level leaves the current one alone.
-  assert.match(after(marks, "closed", "prompt"), /thinker-a \(medium\)/);
-  assert.doesNotMatch(after(marks, "closed", "prompt"), /thinker-a \(high\)/);
+  assert.match(after(marks, "levels", "saved"), /thinker-b \[paco-faux\] +low/);
+  assert.deepEqual(env.readSettings(), { modelThinkingLevels: { "paco-faux/thinker-b": "low" } });
+  // Saving a setting must not reset Paco's default or leak B's override into A.
+  assert.match(after(marks, "closed", "prompt"), /thinker-a \(high\)/);
+  assert.doesNotMatch(after(marks, "closed", "prompt"), /thinker-a \(low\)/);
   assert.match(after(marks, "prompt", "switched"), /Model: paco-faux\/thinker-b/);
+  assert.match(after(marks, "switched", "back"), /thinker-a \(high\)/);
 });
 
 test("Default thinking level per model (D29): the current model's level applies at once; clearing it reverts to the global default", (t) => {
@@ -597,11 +599,9 @@ test("Paco's items match Pi's SettingsSelectorComponent: same order, labels, des
   // D29: Paco's copy of Pi's model-thinking submenu draws what Pi's does at each step: the models
   // (current first, then the default model, saved levels beside them), a reasoning model's levels
   // with the saved one ticked and "(clear override)", a non-reasoning model's "off", the search box
-  // filtering the models, and the loop back to the models after saving. No global default level is
-  // set, so "(clear override)" shows Pi's DEFAULT_THINKING_LEVEL (core/defaults.js, not exported;
-  // read by path here only) against Paco's copy.
+  // filtering the models, and the loop back to the models after saving. Give Pi the same global
+  // default Paco uses for the clear-override item.
   const { modelThinkingSubmenu } = await import("../dist/tui/model-thinking-submenu.js");
-  const { DEFAULT_THINKING_LEVEL } = await import(new URL("./core/defaults.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href);
   const model = (provider, id, reasoning) => ({ provider, id, name: id, reasoning, input: ["text"] });
   const models = [model("zeta", "plain-model", false), model("alpha", "reasoner", true), model("beta", "other", true)];
   const thinking = SettingsManager.inMemory();
@@ -613,7 +613,7 @@ test("Paco's items match Pi's SettingsSelectorComponent: same order, labels, des
     const pi = new SettingsSelectorComponent({
       ...config, availableDefaultModels: models, currentModel,
       defaultModel: `${thinking.getDefaultProvider()}/${thinking.getDefaultModel()}`,
-      thinkingLevel: thinking.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
+      thinkingLevel: "high",
       modelThinkingLevels: thinking.getAllModelThinkingLevels(),
     }, noop);
     for (const char of "Default thinking level per model") pi.getSettingsList().handleInput(char);

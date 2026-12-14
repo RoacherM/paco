@@ -11,11 +11,14 @@ paco --help
 # 只解析并校验配置，不启动会话
 paco --dry-run
 
-# 非交互运行
-paco --model openai/gpt-4o-mini --no-session --print "Reply exactly: PACO_OK"
+# 在终端里打开交互会话
+paco
 
-# 启动 Paco 自己的交互界面
-paco --model openai/gpt-4o-mini
+# 打开会话并发送第一条消息，收到回答后可以继续聊
+paco "解释这个项目的入口"
+
+# 打印回答后退出。加 --no-session 可避免保存会话
+paco -p --no-session "解释这个项目的入口"
 ```
 
 ## 交互界面
@@ -24,6 +27,22 @@ paco --model openai/gpt-4o-mini
 
 交互启动时，Paco 启动页会直接显示 Paco 身份、Manifest 状态、核心 JSON 配置方法和 `/paco`、`/login` 等入口。Paco 发给模型的是它自己的基础 system prompt；每次 Agent 运行还会把同一份 runtime identity 注入模型上下文，告诉模型它运行在 Paco 中：当前 `PACO_HOME`/`stateDir`、Manifest 来源以及实际加载的 Rules、Skills 和 Extensions 都可核验，没有加载的资源目录不会被当成当前能力。
 
+
+### 模型选择和思考等级
+
+`/model` 打开模型列表。输入完整的 `provider/id` 或唯一的模型 ID 可直接切换。部分名称、同名模型和找不到的 ID 会打开列表供你确认。按 Enter 切换模型，按 Ctrl+S 同时设为全局默认模型。
+
+`/new` 开始空白对话，沿用当前模型、思考等级和候选列表。`/resume` 恢复目标会话记录的模型和思考等级。`/clone` 和 `/fork` 采用分支位置记录的配置。同一次运行中，未保存的候选列表也会随会话切换。重新启动 Paco 后，只有按 Ctrl+S 保存的列表会继续生效。
+
+使用 `paco --resume --model … --thinking …` 时，启动参数对首次选中的会话生效。`--api-key` 仅用于启动时选定的供应商，即使其他供应商有同名模型，也不会沿用这把密钥。
+
+`/scoped-models` 管理轮换列表。暂时不可用的完整 ID 标为 `[unavailable]`，订阅恢复后会重新参与选择。要移除停用的订阅，先输入订阅名筛选，检查匹配结果，再按 Ctrl+X 清除筛选出的条目、Ctrl+S 保存。只清理失效项时，原有通配符和思考等级会保留。修改通配符展开后的具体选择时，Paco 会保存选中的模型 ID。
+
+当前模型下线后，Paco 只会切回你设置的默认模型，即使它不在轮换列表里。默认模型未设置或不可用时，Paco 会提示原因并等待你用 `/model` 选择。`-p` 和 JSON 模式会停止执行并返回退出码 1，可以用 `--model provider/id` 指定本次模型。Paco 保留原有设置和轮换列表。
+
+`--verbose` 可查看每个失效 ID，命令行显式传入的 `--models` 会直接报告匹配问题。
+
+支持推理的模型默认使用 `high`，实际等级取决于模型支持范围。`--thinking low` 或 `--model provider/id:low` 可以指定本次等级，前者优先。`/thinking` 可切换或保存全局默认等级，`/settings` 中的 `Default thinking level per model` 可为单个模型设定等级。恢复会话时沿用已记录的等级，子任务默认继承父会话的模型和等级。
 
 ### 看工具块的完整输出
 

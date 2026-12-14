@@ -9,10 +9,12 @@ import type { AgentSession, InlineExtension, SettingsManager } from "@earendil-w
 import { readPreloadedSkills, resolveAssembly, scopeAssemblyForTask, type ResolvedAssembly, type TaskAssemblyScope } from "./assembly.js";
 import { resolveWorkerTools, type CreateWorkerSession, type WorkerCapsule } from "./extensions/dispatch/protocol.js";
 import { buildInlineExtensions } from "./extensions/index.js";
+import { defaultModelIssue, savedDefault, withDefaultOnly } from "./model-availability.js";
 import { childProjectTrust } from "./project.js";
 import { notRunningWarnings, settleRegisteredProviders } from "./provider-startup.js";
 import { createMagpieInlineExtension } from "./providers/magpie-extension.js";
 import { createPacoRuntimeIdentity } from "./runtime-identity.js";
+import { createPacoSettings } from "./session-settings.js";
 import { PACO_PREAMBLE } from "./system-prompt.js";
 import { PACO_VERSION } from "./version.js";
 
@@ -63,8 +65,8 @@ function systemPromptParts(capsule: WorkerCapsule, preloaded: ReadonlyArray<{ na
 }
 
 function assertWorkerModelAvailable(session: AgentSession, notRunning: string): void {
-  if ((session.model === undefined || session.model.provider === "unknown") && notRunning !== "") {
-    throw new Error(`No model available${notRunning}`);
+  if (!session.model || session.model.provider === "unknown") {
+    throw new Error(`No model available${notRunning}. ${defaultModelIssue(session.settingsManager)}`);
   }
 }
 
@@ -87,7 +89,7 @@ export const createWorkerSession: CreateWorkerSession = async (capsule, extensio
   const options = workerOptions(capsule);
   const assembly = workerAssembly(capsule, options);
   const preloaded = Array.isArray(options.skills) ? readPreloadedSkills(assembly) : [];
-  const settingsManager = sdk.SettingsManager.create(capsule.cwd, capsule.agentDir, { projectTrusted: false });
+  const settingsManager = createPacoSettings(capsule.cwd, capsule.agentDir, sdk.SettingsManager);
   const factories = buildWorkerFactories(assembly, options, extensions);
   const { modelRuntime, resourceLoader, diagnostics } = await sdk.createAgentSessionServices({
     cwd: capsule.cwd, agentDir: capsule.agentDir, settingsManager,
@@ -110,14 +112,16 @@ export const createWorkerSession: CreateWorkerSession = async (capsule, extensio
   }).map((warning) => `; ${warning.message}`).join("");
   if (resolved?.error !== undefined) throw new Error(`${resolved.error}${notRunning}`);
   const tools = resolveWorkerTools(capsule);
-  const { session } = await sdk.createAgentSession({
-    cwd: capsule.cwd, agentDir: capsule.agentDir, modelRuntime, resourceLoader, settingsManager,
-    sessionManager: sdk.SessionManager.open(capsule.sessionPath, dirname(capsule.sessionPath), capsule.cwd),
+  const sessionManager = sdk.SessionManager.open(capsule.sessionPath, dirname(capsule.sessionPath), capsule.cwd);
+  const create = () => sdk.createAgentSession({
+    cwd: capsule.cwd, agentDir: capsule.agentDir, modelRuntime, resourceLoader, settingsManager, sessionManager,
     ...(resolved?.model === undefined ? {} : { model: resolved.model }),
     ...(resolved?.thinkingLevel === undefined ? {} : { thinkingLevel: resolved.thinkingLevel }),
     ...(tools === undefined ? {} : { tools }),
     ...(capsule.excludeTools === undefined ? {} : { excludeTools: capsule.excludeTools }),
   });
+  const restricted = !resolved && (savedDefault(settingsManager) || sessionManager.buildSessionContext().model);
+  const { session } = restricted ? await withDefaultOnly(modelRuntime, create) : await create();
   await session.bindExtensions({ mode: "print" });
   assertWorkerModelAvailable(session, notRunning);
   applyCompaction(settingsManager, session.model);

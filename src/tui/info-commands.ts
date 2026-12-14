@@ -7,7 +7,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   type AgentSession,
   keyText,
-  resolveModelScopeWithDiagnostics,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
@@ -15,6 +14,9 @@ import type { Component } from "@earendil-works/pi-tui";
 import type { CommandHost } from "./command-host.js";
 import { errorText } from "./errors.js";
 import { createKeyActions } from "./keys.js";
+import { modelKey } from "../model-availability.js";
+import { afterCatalogChange } from "./session-models.js";
+import { editableScope } from "./model-scope.js";
 import { piTui } from "./pi-tui.js";
 
 type Model = NonNullable<AgentSession["model"]>;
@@ -219,63 +221,37 @@ const { ScopedModelsSelectorComponent } = (await import(
   pathToFileURL(join(piDist, "modes", "interactive", "components", "scoped-models-selector.js")).href
 )) as { ScopedModelsSelectorComponent: ScopedModelsSelectorCtor };
 
-/** `/scoped-models`: enable/disable/reorder models for Ctrl+P-style cycling (session-only until
- * Ctrl+S persists it to settings), Pi's showModelsSelector. Simplified from Pi: refreshes the model
- * catalogs once, upfront, via the public `modelRuntime.refresh`, instead of Pi's internal
- * `refreshModelCatalogs` running in the background with its own live status text and timeout while
- * the selector stays open. */
+/** Refresh once per editor visit. Leaving allowNetwork unset respects the runtime's offline mode. */
+async function refreshCatalogs(host: CommandHost, session: AgentSession): Promise<void> {
+  try {
+    const result = await session.modelRuntime.refresh({ signal: AbortSignal.timeout(15_000) });
+    if (result.aborted) host.notice("Model refresh timed out. Showing cached models.", "warning");
+    else if (result.errors.size) host.notice(`Could not refresh ${[...result.errors.keys()].join(", ")}. Showing cached models.`, "warning");
+  } catch (error) {
+    host.notice(`Could not refresh model catalogs: ${errorText(error)}. Showing cached models.`, "warning");
+  }
+}
+
+/** `/scoped-models` edits the session until Ctrl+S persists the selection. */
 export async function runScopedModels(host: CommandHost): Promise<void> {
   const session = host.session();
-  try {
-    await session.modelRuntime.refresh({ allowNetwork: true });
-  } catch (error) {
-    host.notice(`Could not refresh model catalogs: ${errorText(error)}; showing cached models.`, "warning");
-  }
+  await refreshCatalogs(host, session);
+  await afterCatalogChange(host);
   const availableModels = [...session.modelRuntime.getAvailableSnapshot()];
-  const availableModelIds = new Set(availableModels.map((model) => `${model.provider}/${model.id}`));
-  const configuredPatterns = session.settingsManager.getEnabledModels();
-  const sessionScoped = session.scopedModels;
-
-  const configuredEnabledIds = async (): Promise<string[] | null> => {
-    if (configuredPatterns === undefined || configuredPatterns.length === 0) return null;
-    const resolved = await resolveModelScopeWithDiagnostics(configuredPatterns, session.modelRuntime);
-    const ids = resolved.scopedModels.map((scoped) => `${scoped.model.provider}/${scoped.model.id}`);
-    for (const diagnostic of resolved.diagnostics) {
-      if (diagnostic.code === "no-match" && !ids.includes(diagnostic.pattern)) ids.push(diagnostic.pattern);
-    }
-    return ids;
-  };
-
-  const applySelection = async (enabledIds: string[] | null): Promise<void> => {
-    const hasEnabledAvailable = enabledIds?.some((id) => availableModelIds.has(id)) ?? false;
-    const allEnabled = enabledIds !== null && [...availableModelIds].every((id) => enabledIds.includes(id));
-    if (enabledIds !== null && hasEnabledAvailable && !allEnabled) {
-      const resolved = await resolveModelScopeWithDiagnostics(enabledIds, session.modelRuntime);
-      session.setScopedModels(resolved.scopedModels.map((scoped) => ({
-        model: scoped.model,
-        ...(scoped.thinkingLevel === undefined ? {} : { thinkingLevel: scoped.thinkingLevel }),
-      })));
-    } else {
-      session.setScopedModels([]);
-    }
-    host.tui.requestRender();
-  };
-
-  const currentEnabledIds = sessionScoped.length > 0
-    ? sessionScoped.map((scoped) => `${scoped.model.provider}/${scoped.model.id}`)
-    : await configuredEnabledIds();
-  if (currentEnabledIds !== null) await applySelection(currentEnabledIds);
+  const available = new Map(availableModels.map(model => [modelKey(model), model]));
+  const scope = await editableScope(session, available);
 
   await new Promise<void>((resolve) => {
     let restore: () => void = () => {};
     const selector = new ScopedModelsSelectorComponent(
-      { allModels: availableModels, enabledModelIds: currentEnabledIds },
+      { allModels: availableModels, enabledModelIds: scope.ids },
       {
-        onChange: (enabledIds) => void applySelection(enabledIds).catch((error: unknown) => host.notice(errorText(error), "error")),
-        onPersist: (enabledIds) => {
-          const allEnabled = enabledIds !== null && enabledIds.length === availableModels.length &&
-            enabledIds.every((id) => availableModelIds.has(id));
-          session.settingsManager.setEnabledModels(enabledIds === null || allEnabled ? undefined : [...enabledIds]);
+        onChange: (ids) => {
+          scope.apply(ids);
+          host.tui.requestRender();
+        },
+        onPersist: () => {
+          scope.save();
           host.notice("Model selection saved to settings.");
         },
         onCancel: () => {

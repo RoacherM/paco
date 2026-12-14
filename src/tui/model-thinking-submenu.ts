@@ -7,13 +7,13 @@ import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-work
 import { getSelectListTheme, keyText, type AgentSession, type Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectList, SelectListLayoutOptions } from "@earendil-works/pi-tui";
 
+import { DEFAULT_THINKING_LEVEL } from "../session-settings.js";
 import type { CommandHost } from "./command-host.js";
+import { modelKey } from "../model-availability.js";
 import { piTui } from "./pi-tui.js";
 
 type ThinkingLevel = AgentSession["thinkingLevel"];
 
-/** Pi's DEFAULT_THINKING_LEVEL (core/defaults.js, not exported). */
-const DEFAULT_THINKING_LEVEL: ThinkingLevel = "medium";
 /** Pi's SUBMENU_SELECT_LIST_LAYOUT (settings-submenu.js) and MODEL_PICKER_LAYOUT (settings-selector.js). */
 const SUBMENU_LAYOUT: SelectListLayoutOptions = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 32 };
 const MODEL_PICKER_LAYOUT: SelectListLayoutOptions = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 46 };
@@ -36,8 +36,6 @@ const SELECT_KEYS = [
   "tui.select.confirm",
   "tui.select.cancel",
 ] as const;
-
-const modelKey = (model: Model<Api>) => `${model.provider}/${model.id}`;
 
 /** Pi's modelThinkingOverridesSummary: the item's value in the settings list. */
 export function modelThinkingSummary(overrides: Record<string, unknown>): string {

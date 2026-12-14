@@ -13,6 +13,7 @@ import { findNearestProjectManifest } from "../project.js";
 import { runTuiApp } from "./app.js";
 import type { ProjectIdentity } from "./project-guard.js";
 import { createPacoRuntime } from "./services.js";
+import { opensResumePicker } from "./session-models.js";
 import { detectAppearance, installPacoTheme } from "./theme.js";
 
 /** Extensions that are interface features (/preview) load only for the interactive TUI: print,
@@ -86,8 +87,7 @@ export async function startupOptionsFromPiArgs(piArgs: readonly string[], cwd: s
   return {
     initialMessages,
     initialImages,
-    resumeOnStart: parsed.resume === true &&
-      parsed.session === undefined && parsed.continue !== true && parsed.noSession !== true,
+    resumeOnStart: opensResumePicker(parsed),
   };
 }
 

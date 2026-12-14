@@ -7,6 +7,7 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  type AgentSession,
   type AgentSessionRuntime,
   type AgentSessionServices,
   type CreateAgentSessionFromServicesOptions,
@@ -20,7 +21,7 @@ import {
   resolveCliModel,
   resolveModelScopeWithDiagnostics,
   SessionManager,
-  SettingsManager,
+  type SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 
 import { builtInOffInstruction, type ResolvedAssembly } from "../assembly.js";
@@ -29,8 +30,12 @@ import { BUILT_IN_EXTENSION_NAMES, type BuiltInExtensionName } from "../manifest
 import { PacoArgumentError } from "../errors.js";
 import { extensionLoadFailureHint } from "../pi-output.js";
 import { notRunningWarnings, settleRegisteredProviders } from "../provider-startup.js";
+import { createPacoSettings } from "../session-settings.js";
 import { PACO_PREAMBLE } from "../system-prompt.js";
 import { crossProjectRefusal, type ProjectIdentity } from "./project-guard.js";
+import { availableDefault, customProviderAvailable, modelKey, requireModelChoice, savedDefault, withDefaultOnly } from "../model-availability.js";
+import { type ModelScope, resolveSavedScope } from "./model-scope.js";
+import { SessionModels, type SessionSelection } from "./session-models.js";
 
 export interface PacoSessionOptions {
   cwd: string;
@@ -88,11 +93,6 @@ export function configureHttpAtStartup(settingsManager: SettingsManager): void {
 /** Pi's applyRuntimeSettings (rebind, /reload, /settings): the dispatcher with the idle timeout. */
 export function configureHttp(settingsManager: SettingsManager): void {
   configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
-}
-
-function createSettingsManager(cwd: string, agentDir: string): SettingsManager {
-  // Project .pi/settings.json is Pi's config, never Paco's.
-  return SettingsManager.create(cwd, agentDir, { projectTrusted: false });
 }
 
 /**
@@ -342,19 +342,10 @@ function duplicateCommandDiagnostics(
   });
 }
 
-/** Pi's buildSessionOptions (main.js ~382-401): prefer the saved default model when it's in scope,
- * otherwise fall back to the first scoped model. `modelsAreEqual` isn't part of the SDK's export
- * surface, so provider+id is compared directly instead. */
-function pickScopedModel(scopedModels: readonly ScopedModel[], services: AgentSessionServices): ScopedModel {
-  const savedProvider = services.settingsManager.getDefaultProvider();
-  const savedModelId = services.settingsManager.getDefaultModel();
-  const savedModel = savedProvider !== undefined && savedModelId !== undefined
-    ? services.modelRuntime.getModel(savedProvider, savedModelId)
-    : undefined;
-  const savedInScope = savedModel === undefined
-    ? undefined
-    : scopedModels.find((scopedModel) => scopedModel.model.provider === savedModel.provider && scopedModel.model.id === savedModel.id);
-  return savedInScope ?? scopedModels[0]!;
+/** A saved default wins inside the available scope. Otherwise respect the user's order. */
+function pickScopedModel(scopedModels: readonly ScopedModel[], settings: SettingsManager): ScopedModel | undefined {
+  const saved = savedDefault(settings);
+  return scopedModels.find(({ model }) => model.provider === saved?.provider && model.id === saved.id) ?? scopedModels[0];
 }
 
 /** --provider/--model/--thinking, through Pi's resolveCliModel, as Pi's buildSessionOptions
@@ -373,10 +364,11 @@ function resolveCliModelArgs(
       message: `--provider requires --model (for example: --provider ${parsed.provider} --model <pattern>)`,
     });
   }
-  const cli = parsed.provider || parsed.model || parsed.thinking
+  const cli = parsed.model
     ? resolveCliModel({
         ...(parsed.provider === undefined ? {} : { cliProvider: parsed.provider }),
-        ...(parsed.model === undefined ? {} : { cliModel: parsed.model }),
+        cliModel: parsed.model,
+        inlineApiKey: parsed.apiKey !== undefined,
         ...(parsed.thinking === undefined ? {} : { cliThinking: parsed.thinking }),
         modelRuntime: services.modelRuntime,
       })
@@ -386,19 +378,29 @@ function resolveCliModelArgs(
   return { cli, diagnostics };
 }
 
-/** Without --models, scope to the enabled-models setting, like main.js's own modelPatterns
- * (~641: `parsed.models ?? settingsManager.getEnabledModels()`). */
-async function resolveScopedModels(
-  parsed: ParsedPiArgs,
-  services: AgentSessionServices,
-): Promise<{ scopedModels: ScopedModel[]; diagnostics: Diagnostic[] }> {
-  const modelPatterns = parsed.models ?? services.settingsManager.getEnabledModels();
-  if (modelPatterns === undefined || modelPatterns.length === 0) {
-    return { scopedModels: [], diagnostics: [] };
+/** Explicit CLI patterns always get Pi's diagnostics. Saved IDs may come and go with a subscription. */
+async function resolveScopedModels(parsed: ParsedPiArgs, services: AgentSessionServices): Promise<ModelScope> {
+  if (parsed.models !== undefined) {
+    const scope = await resolveModelScopeWithDiagnostics(parsed.models, services.modelRuntime, { signal: AbortSignal.timeout(15_000) });
+    return { ...scope, unavailable: [] };
   }
-  return resolveModelScopeWithDiagnostics(modelPatterns, services.modelRuntime, {
-    signal: AbortSignal.timeout(15_000),
-  });
+  const saved = services.settingsManager.getEnabledModels();
+  if (!saved?.length) return { scopedModels: [], diagnostics: [], unavailable: [] };
+  const { scopedModels, diagnostics, unavailable } = await resolveSavedScope(saved, services.modelRuntime);
+  if (parsed.verbose) {
+    for (const pattern of unavailable) {
+      diagnostics.push({ type: "warning", code: "no-match", pattern, message: `No models match pattern "${pattern}"` });
+    }
+  }
+  return { scopedModels, diagnostics, unavailable };
+}
+
+/** A list can choose a model on a normal launch. It cannot replace an expired selection.
+ * An explicit --models with matches still overrides the stored preferences. */
+function launchNeedsDefault(parsed: ParsedPiArgs, services: AgentSessionServices, scope: ModelScope): boolean {
+  if (parsed.models !== undefined) return scope.scopedModels.length === 0;
+  if (savedDefault(services.settingsManager)) return !availableDefault(services.settingsManager, services.modelRuntime);
+  return scope.scopedModels.length === 0 && (scope.unavailable.length > 0 || scope.diagnostics.length > 0);
 }
 
 type InitialModel = {
@@ -406,31 +408,25 @@ type InitialModel = {
   /** Whether a CLI-originated thinking level (an explicit --thinking, or a --model
    * pattern:thinking shorthand) needs re-applying once the session has a real model attached
    * (main.js ~667's cliThinkingOverride/cliThinkingFromModel). */
-  cliThinkingOverride: boolean;
+  cliThinkingOverride?: boolean;
+  autoSelect?: "default-only";
   diagnostics: Diagnostic[];
 };
 
-/** The model half of Pi's buildSessionOptions (main.js), plus its modelPatterns/resolveModelScope
- * step: the scoped models, and the initial model and thinking level. */
-async function resolveInitialModel(
+/** The model half of Pi's buildSessionOptions, used only when launch flags apply. */
+function launchModel(
   parsed: ParsedPiArgs,
   services: AgentSessionServices,
   sessionManager: SessionManager,
-): Promise<InitialModel> {
+  scope: ModelScope,
+): InitialModel {
   const { cli, diagnostics: cliDiagnostics } = resolveCliModelArgs(parsed, services);
-  const { scopedModels, diagnostics: scopeDiagnostics } = await resolveScopedModels(parsed, services);
-
-  let initialModel = cli?.model;
-  let initialThinking = cli?.thinkingLevel;
-  const hasHistory = sessionManager.buildSessionContext().messages.length > 0;
-  if (initialModel === undefined && scopedModels.length > 0 && !hasHistory) {
-    const picked = pickScopedModel(scopedModels, services);
-    initialModel = picked.model;
-    initialThinking ??= picked.thinkingLevel;
-  }
-  if (parsed.thinking !== undefined) {
-    initialThinking = parsed.thinking;
-  }
+  const { scopedModels } = scope;
+  const restore = !cli && sessionManager.buildSessionContext().messages.length > 0;
+  const restricted = restore || (!cli && launchNeedsDefault(parsed, services, scope));
+  const picked = restricted ? undefined : cli ?? pickScopedModel(scopedModels, services.settingsManager);
+  const initialModel = picked?.model;
+  const initialThinking = parsed.thinking ?? picked?.thinkingLevel;
   return {
     options: {
       ...(initialModel === undefined ? {} : { model: initialModel }),
@@ -438,8 +434,81 @@ async function resolveInitialModel(
       ...(scopedModels.length > 0 ? { scopedModels } : {}),
     },
     cliThinkingOverride: parsed.thinking !== undefined || cli?.thinkingLevel !== undefined,
-    diagnostics: [...cliDiagnostics, ...scopeDiagnostics],
+    ...(restricted ? { autoSelect: "default-only" } : {}),
+    diagnostics: [...cliDiagnostics, ...scope.diagnostics],
   };
+}
+
+/** Resolve against the new catalog before Pi writes the initial model and level to the branch. */
+async function resolveInitialModel(
+  parsed: ParsedPiArgs,
+  services: AgentSessionServices,
+  sessionManager: SessionManager,
+  selection: SessionSelection,
+): Promise<InitialModel> {
+  const scope = selection.edit === undefined
+    ? await resolveScopedModels(parsed, services)
+    : await resolveSavedScope(selection.edit ?? [], services.modelRuntime);
+  if (selection.source === "launch") return launchModel(parsed, services, sessionManager, scope);
+  const { scopedModels, diagnostics } = scope;
+  if ("id" in selection) {
+    const model = previousModel(parsed, services, selection);
+    if (model) return { options: { scopedModels, model, thinkingLevel: selection.thinkingLevel }, diagnostics };
+  }
+  // Unset model and level let Pi restore the target branch, including virtual models.
+  return { options: { scopedModels }, diagnostics, autoSelect: "default-only" };
+}
+
+function previousModel(parsed: ParsedPiArgs, services: AgentSessionServices, selection: Extract<SessionSelection, { id: string }>) {
+  const runtime = services.modelRuntime;
+  const model = runtime.getAvailableSnapshot().find(candidate => modelKey(candidate) === selection.id);
+  // Replaying --model for a retired catalog entry would silently fabricate a custom model.
+  if (model || selection.source !== "custom") return model;
+  const custom = resolveCliModelArgs(parsed, services).cli?.model;
+  if (custom && modelKey(custom) === selection.id && customProviderAvailable(runtime, custom.provider)) return custom;
+  return undefined;
+}
+
+/** A bare --model or a --models pattern can resolve to a different provider after a refresh.
+ * Bind the inline key once and restore it only on the original provider's new runtime. */
+function runtimeModelSelector(parsed: ParsedPiArgs) {
+  let binding: { provider: string; key: string } | undefined;
+  return async (services: AgentSessionServices, manager: SessionManager, selection: SessionSelection) => {
+    const runtime = services.modelRuntime;
+    const errors: Diagnostic[] = [];
+    if (binding) {
+      if (runtime.getModels(binding.provider).length) await runtime.setRuntimeApiKey(binding.provider, binding.key);
+      else {
+        if (selection.source !== "launch") {
+          const { diagnostics } = resolveCliModelArgs(parsed, services);
+          errors.push(...diagnostics.filter(item => item.type === "error"));
+        }
+        errors.push({ type: "error", message: `--api-key requires a model from the unavailable provider "${binding.provider}".` });
+      }
+    }
+    const initial = await resolveInitialModel(parsed, services, manager, selection);
+    if (!binding && parsed.apiKey !== undefined) {
+      const provider = initial.options.model?.provider;
+      if (provider === undefined) {
+        errors.push({ type: "error", message: "--api-key requires a model to be specified via --model, --provider/--model, or --models" });
+      } else {
+        binding = { provider, key: parsed.apiKey };
+        await runtime.setRuntimeApiKey(provider, parsed.apiKey);
+      }
+    }
+    initial.diagnostics.push(...errors);
+    return initial;
+  };
+}
+
+function finishModelSelection(session: AgentSession, initial: InitialModel, diagnostics: Diagnostic[]): void {
+  const selected = session.model;
+  if (!selected || selected.provider === "unknown") {
+    if (initial.autoSelect === "default-only") diagnostics.push({ type: "warning", message: requireModelChoice(session) });
+    return;
+  }
+  // Re-apply CLI thinking after Pi clamps it to the selected model (main.js's cliThinkingOverride).
+  if (initial.cliThinkingOverride) session.setThinkingLevel(session.thinkingLevel);
 }
 
 /** The tools half of Pi's buildSessionOptions (main.js). */
@@ -471,14 +540,17 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
   if (parsed.name !== undefined && parsed.name.trim() === "") {
     throw new PacoArgumentError("--name requires a non-empty value");
   }
-  const startupSettingsManager = createSettingsManager(options.cwd, options.agentDir);
+  const startupSettingsManager = createPacoSettings(options.cwd, options.agentDir);
   configureHttpAtStartup(startupSettingsManager);
 
+  const models = new SessionModels(parsed);
+  const selectModel = runtimeModelSelector(parsed);
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+    const transition = models.next(sessionManager, sessionStartEvent);
     const services = await createAgentSessionServices({
       cwd,
       agentDir,
-      settingsManager: createSettingsManager(cwd, agentDir),
+      settingsManager: createPacoSettings(cwd, agentDir),
       modelRuntimeSignal: AbortSignal.timeout(15_000),
       extensionFlagValues: parsed.unknownFlags,
       resourceLoaderOptions: {
@@ -497,7 +569,7 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
       },
     });
     const providers = await settleRegisteredProviders(services.modelRuntime);
-    const initial = await resolveInitialModel(parsed, services, sessionManager);
+    const initial = await selectModel(services, sessionManager, transition);
     const diagnostics: Diagnostic[] = [
       ...services.diagnostics,
       ...extensionLoadDiagnostics(services.resourceLoader),
@@ -509,18 +581,6 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
       }),
       ...initial.diagnostics,
     ];
-
-    const initialModel = initial.options.model;
-    if (parsed.apiKey !== undefined) {
-      if (initialModel === undefined) {
-        diagnostics.push({
-          type: "error",
-          message: "--api-key requires a model to be specified via --model, --provider/--model, or --models",
-        });
-      } else {
-        await services.modelRuntime.setRuntimeApiKey(initialModel.provider, parsed.apiKey);
-      }
-    }
 
     // Warnings/info used to go straight to stderr here, which runs on every /new and /resume, not
     // just startup -- after the TUI's alt screen is up, that writes raw over the fullscreen UI. Pi
@@ -548,22 +608,16 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
       );
     }
 
-    const created = await createAgentSessionFromServices({
+    const create = () => createAgentSessionFromServices({
       services,
       sessionManager,
       ...(sessionStartEvent === undefined ? {} : { sessionStartEvent }),
       ...initial.options,
       ...toolOptions(parsed),
     });
-    // Re-apply a CLI-originated thinking level once the session has a real model (main.js ~670-673).
-    // Note: createAgentSession (sdk.js) already clamps thinkingLevel to the model's supported levels
-    // using the same clampThinkingLevel as setThinkingLevel, so this rarely changes the effective
-    // level; it mirrors Pi's own call site anyway, for whatever persistence/event-emission edge case
-    // (a scoped model's or extension's thinking-level metadata resolving differently at this later
-    // point) motivated Pi to add it.
-    if (created.session.model !== undefined && initial.cliThinkingOverride) {
-      created.session.setThinkingLevel(created.session.thinkingLevel);
-    }
+    const created = initial.autoSelect === "default-only" ? await withDefaultOnly(services.modelRuntime, create) : await create();
+    models.bind(created.session, transition);
+    finishModelSelection(created.session, initial, diagnostics);
     // No model at all (Pi's `unknown` placeholder) and nothing said why yet: a provider that is not
     // running may be the reason.
     if (created.session.model === undefined || created.session.model.provider === "unknown") {

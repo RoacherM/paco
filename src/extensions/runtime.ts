@@ -98,7 +98,7 @@ function installStartupHeader(
         const strength = welcomeMotionStrength(now - firstDrawnAt);
         // Read the model at render time so /login and /model show up on the page.
         const model = context.model;
-        const pageOptions = model === undefined
+        const pageOptions = model === undefined || model.provider === "unknown"
           ? {}
           : { modelName: model.name, modelProvider: model.provider, modelId: model.id };
         if (strength === 0) {

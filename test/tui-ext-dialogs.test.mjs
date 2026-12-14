@@ -84,13 +84,13 @@ test("a dialog closed by its timeout gives the prompt its keys back (e2e K1: Shi
   const clipboard = join(root, "clipboard.txt");
   writeFileSync(clipboard, "PASTED-AFTER-DIALOG");
   const { marks } = runApp(t, [
-    ["waitReady"], ["waitFor", "thinker (medium)", { all: true }],
+    ["waitReady"], ["waitFor", "thinker (high)", { all: true }],
     ["type", "/ask-timeout"], ["key", "enter"], ["waitFor", "ask-timeout result: false"], ["mark", "closed"],
-    ["raw", "\x1b[Z"], ["waitFor", "thinker (high)"], ["mark", "cycled"],
+    ["raw", "\x1b[Z"], ["waitFor", "thinker (off)"], ["mark", "cycled"],
     ["key", "ctrl+v"], ["waitFor", "PASTED-AFTER-DIALOG"], ["mark", "pasted"],
     ["key", "ctrl+c"], ["wait", 100], ["key", "ctrl+d"],
   ], { PACO_TEST_CLIPBOARD_FILE: clipboard });
-  assert.match(after(marks, "closed", "cycled"), /thinker \(high\)/);
+  assert.match(after(marks, "closed", "cycled"), /thinker \(off\)/);
   assert.match(after(marks, "cycled", "pasted"), /❯ PASTED-AFTER-DIALOG/);
 });
 

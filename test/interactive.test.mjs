@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { parseArgs } from "@earendil-works/pi-coding-agent";
+import { parsePacoArgs } from "../dist/args.js";
 import { isInteractivePiRun } from "../dist/interactive.js";
 import { mainText, piResolveAppMode } from "./fixtures/pi-app-mode.mjs";
 
@@ -25,6 +26,17 @@ for (const flag of ["--print", "-p"]) {
     assert.equal(isInteractivePiRun([flag, "hi"], true, true), false);
   });
 }
+
+test("a missing model option value cannot swallow -p and unexpectedly open the TUI", () => {
+  for (const option of ["--provider", "--model", "--models", "--thinking", "--mode"]) {
+    for (const flag of ["-p", "--print"]) {
+      assert.throws(() => parsePacoArgs([option, flag, "xxx"]), new RegExp(`${option} requires a value`));
+    }
+  }
+  assert.equal(isInteractivePiRun(parsePacoArgs(["xxx"]).passthrough, true, true), true);
+  assert.equal(isInteractivePiRun(parsePacoArgs(["xxx", "-p"]).passthrough, true, true), false);
+  assert.equal(isInteractivePiRun(parsePacoArgs(["--", "-p"]).passthrough, true, true), true);
+});
 
 for (const mode of ["json", "rpc"]) {
   test(`--mode ${mode} is not interactive`, () => {

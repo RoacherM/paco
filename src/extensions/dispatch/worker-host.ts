@@ -207,7 +207,8 @@ const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhi
 /** The parent's model as `provider/id[:thinking]`, or undefined when it has no usable one. */
 export function inheritedModelReference(model: { provider: string; id: string } | undefined, thinkingLevel: string | undefined): string | undefined {
   if (model === undefined || model.provider === "unknown") return undefined;
-  return thinkingLevel === undefined || thinkingLevel === "off" ? `${model.provider}/${model.id}` : `${model.provider}/${model.id}:${thinkingLevel}`;
+  // An omitted level lets the child apply its default. Keep an explicit "off" on the parent.
+  return thinkingLevel === undefined ? `${model.provider}/${model.id}` : `${model.provider}/${model.id}:${thinkingLevel}`;
 }
 
 /** A `:thinking`-only pick keeps the base model it modifies (call > preset > parent). */

@@ -17,6 +17,7 @@ import {
 
 import { PacoPreflightError } from "./errors.js";
 import { processFileArguments } from "./file-arguments.js";
+import { modelChoiceRequired } from "./model-availability.js";
 import type { PreparedPacoRun } from "./host.js";
 import { PROVIDER_LOGIN_HELP, rewritePiText } from "./pi-output.js";
 import { trackRequestOutcome } from "./request-outcome.js";
@@ -145,6 +146,12 @@ async function runPrint(
     throw error;
   });
   reportStartup(runtime);
+  if (modelChoiceRequired(runtime.session)) {
+    await runtime.dispose();
+    restoreStdout();
+    process.exitCode = 1;
+    return;
+  }
   const exitCode = await runPrintMode(runtime, {
     mode,
     messages: prompts.messages,

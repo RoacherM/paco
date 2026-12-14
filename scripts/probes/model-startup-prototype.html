@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paco · 模型与启动方式</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0;background:#15181b;color:#e0e3e8;font:15px/1.6 system-ui,sans-serif;color-scheme:dark}
+  main {max-width:960px;margin:auto;padding:5vh 25px}
+  h1 {font-size:24px;margin:0 0 24px;letter-spacing:-.02em}
+  header,form,footer,.options {display:flex;align-items:center;flex-wrap:wrap;gap:12px 26px}
+  header,footer {justify-content:space-between}
+  header {margin-bottom:18px}
+  form {padding:16px 0;border-block:1px solid #41454c}
+  label {display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+  select,input {accent-color:#93b4fa;font:inherit;cursor:pointer}
+  input {width:16px;height:16px;margin:0}
+  select {background:#22272d;border:1px solid #525962;border-radius:4px;color:inherit;padding:5px 9px}
+  section,code,select {font:15px/1.6 Menlo,Consolas,monospace}
+  section {padding:24px 0;overflow-wrap:anywhere;min-height:360px}
+  .shell,b {color:#98b9ff}
+  .shell:before {content:'$ ';color:#a4acb5}
+  #welcome {display:flex;align-items:center;gap:24px;margin:28px 0}
+  img {width:105px;flex:none}
+  small,footer,.muted {font-size:14px;color:#a8afb9}
+  #warnings {white-space:pre-wrap;color:#ffdb8d;max-height:40vh;overflow:auto}
+  #answer {white-space:pre-line;margin:16px 0}
+  #editor {border:1px solid #626b77;border-radius:8px;padding:10px 14px;color:#bda4f6}
+  #editor span {color:#bbc2cd;float:right}
+  [hidden] {display:none!important}
+  footer {border-top:1px solid #41454c;padding:17px 0;align-items:baseline}
+  output {color:#d8dfe8}
+  @media (max-width:560px){main{padding:22px 16px}#welcome{gap:14px}img{width:60px}section,code,select{font-size:13px}h1{margin:0}form{align-items:flex-start;flex-direction:column}}
+</style>
+<main>
+  <header><h1>Paco 模型与启动方式</h1><small>本地演示 · 不调用模型，不读写配置</small></header>
+  <form>
+    <select id="cmd" aria-label="启动命令">
+      <option>paco</option><option>paco "xxx"</option><option>paco -p "xxx"</option><option>echo xxx | paco</option>
+    </select>
+    <label><input type="checkbox" id="online">Factory 可用</label>
+    <label>默认模型<select id="saved"><option value="factory">Factory</option><option value="deepseek">DeepSeek</option><option value="none">未设置</option></select></label>
+    <label><input type="checkbox" id="old">复现旧版告警</label>
+    <label id="proposal" hidden><input type="checkbox" id="one">试用备选方案，带提示词也单次执行</label>
+  </form>
+  <section aria-live="polite">
+    <div class="shell" id="command"></div>
+    <div id="welcome"><img src="../../docs/assets/paco-logo-dark.svg" alt=""><div><strong>paco</strong><br><span class="muted">Compose your own coding agent</span><br><br><span class="muted">model　</span><b id="model"></b><br><span class="muted">config </span> ~/.paco/paco.json</div></div>
+    <div id="warnings"></div>
+    <div id="answer"></div>
+    <div id="editor">❯ <span id="selection"></span><i id="draft"></i></div>
+    <div class="shell" id="exit" hidden></div>
+  </section>
+  <footer><output id="status"></output><span id="note"></span></footer>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const factory = ['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5','gpt-6.1-sol','gpt-6-astra','gpt-6-luna','glm-5.3','glm-5.3-flash','kimi-k3.1-pro','kimi-k3','deepseek-v4.1-flash-1017','gemini-4-argon','claude-fable-5.2','gemini-4-carbon','gemini-4-hydrogen','muse-spark-1.2'];
+  function render() {
+    const mode = get('cmd').selectedIndex;
+    const print = mode >= 2 || (mode === 1 && get('one').checked);
+    const online = get('online').checked;
+    get('proposal').hidden = mode !== 1;
+    get('command').textContent = get('cmd').value;
+    get('welcome').hidden = print || mode !== 0;
+    const saved = get('saved').value;
+    const old = get('old').checked;
+    const blocked = !online && saved !== 'deepseek' && !old;
+    const issue = saved === 'none' ? 'No default model set.' : 'Default model "magpie/factory/deepseek-v4.1-flash-1017" unavailable.';
+    const name = 'DeepSeek V4.1 Flash';
+    const provider = saved === 'deepseek' || !online ? 'deepseek' : 'magpie';
+    get('model').textContent = blocked ? 'none selected' : `${name} · ${provider}`;
+    get('selection').textContent = blocked ? 'no model · /model' : name;
+    get('draft').textContent = blocked && mode === 1 ? 'xxx' : '';
+    get('warnings').textContent = !online && old
+      ? factory.map(id => `No models match pattern "magpie/factory/${id}"`).join('\n')
+      : blocked ? `${issue} Choose a model with /model or --model.` : '';
+    get('answer').textContent = blocked || mode === 0 ? '' : (print ? '' : '❯ xxx\n') + '示例回复';
+    get('editor').hidden = print;
+    get('exit').hidden = !print;
+    get('status').textContent = blocked
+      ? print ? '未发送请求，退出码 1' : '未发送请求，用 /model 选择模型'
+      : print ? '打印回复，返回 Shell' : mode === 0 ? '打开 TUI，等待输入' : '发送首条消息，留在 TUI 继续对话';
+    get('note').textContent = !online ? 'Factory 暂不可用，保留 16 个偏好项' : saved === 'none' ? '当前模型可用' : '使用已保存的默认模型';
+  }
+  document.querySelector('form').addEventListener('change',render);
+  render();
+</script>
+</html>

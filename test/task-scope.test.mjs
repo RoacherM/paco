@@ -359,6 +359,8 @@ test("a subagent inherits the parent's model and thinking level unless the call 
 
   assert.equal(captured[0], "magpie/auto/claude-haiku-4-5:medium", "the child must run the parent's model");
   assert.equal(captured[1], "other/echo", "an explicit model argument must still win");
+  const disabled = await tools.get("task").execute("c3", { task: "echo-model", background: false }, undefined, undefined, { ...ctx, thinkingLevel: "off" });
+  assert.equal(disabled.details.job.result, "magpie/auto/claude-haiku-4-5:off", "the child's default must not undo off");
 
   writeFileSync(
     join(root, "agents", "cheap.md"),

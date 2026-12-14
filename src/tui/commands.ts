@@ -7,12 +7,13 @@ import {
   LoginDialogComponent,
   ModelSelectorComponent,
   OAuthSelectorComponent,
-  resolveCliModel,
 } from "@earendil-works/pi-coding-agent";
 
 import type { CommandHost } from "./command-host.js";
 import { dialog, selectInEditorSlot } from "./dialogs.js";
 import { errorText } from "./errors.js";
+import { afterCatalogChange } from "./session-models.js";
+import { currentModelAvailable, modelKey, savedDefault } from "../model-availability.js";
 import { resolvePacoPaths } from "../paths.js";
 import { findNearestProjectManifest } from "../project.js";
 import { projectTrustOptions, saveProjectTrustChoice } from "../trust-prompt.js";
@@ -23,13 +24,6 @@ type AuthPrompt = { type: string; message: string; placeholder?: string; options
 type AuthEvent = { type: string; url?: string; instructions?: string; message?: string; links?: never } & Record<string, unknown>;
 
 const CANCELLED = "Login cancelled";
-
-/** Pi keeps a placeholder model when nothing usable is configured. */
-function needsModel(session: AgentSession): boolean {
-  const model = session.model;
-  return model === undefined || model.provider === "unknown" ||
-    !session.modelRuntime.getAvailableSnapshot().some((candidate) => candidate.provider === model.provider && candidate.id === model.id);
-}
 
 function loginOptions(session: AgentSession): LoginOption[] {
   const runtime = session.modelRuntime;
@@ -123,7 +117,7 @@ async function startLogin(host: CommandHost, option: LoginOption, onBack?: () =>
     return;
   }
   const session = host.session();
-  const previousModelMissing = needsModel(session);
+  const previousModelMissing = !currentModelAvailable(session);
   const dialog = new LoginDialogComponent(host.tui, option.id, () => {}, option.name);
   const restoreEditor = host.takeEditorSlot(dialog);
   try {
@@ -165,6 +159,7 @@ async function startLogin(host: CommandHost, option: LoginOption, onBack?: () =>
     await runModel(host, option.id, { persist: true, title: `${done}. Pick a model:` });
   } else {
     host.notice(`${done}.`);
+    await afterCatalogChange(host);
   }
 }
 
@@ -266,6 +261,17 @@ export async function runLogout(host: CommandHost): Promise<void> {
     });
     restore = host.takeEditorSlot(selector);
   });
+  await afterCatalogChange(host);
+}
+
+/** CLI resolution also invents custom IDs and accepts substrings. In the picker only an exact
+ * available reference can bypass confirmation. A bare ID must be unique across providers. */
+function exactModel(models: readonly Model[], query: string): Model | undefined {
+  const text = query.toLowerCase();
+  const named = models.find(model => modelKey(model).toLowerCase() === text);
+  if (named) return named;
+  const matches = models.filter(model => model.id.toLowerCase() === text);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** `/model [query]`: switch directly on an exact match, otherwise open the selector. */
@@ -276,10 +282,11 @@ export async function runModel(
 ): Promise<void> {
   const session = host.session();
   const trimmed = query.trim();
+  const available = session.modelRuntime.getAvailableSnapshot();
   if (trimmed !== "" && options.title === undefined) {
-    const exact = resolveCliModel({ cliModel: trimmed, modelRuntime: session.modelRuntime });
-    if (exact.model !== undefined && exact.error === undefined) {
-      await selectModel(host, exact.model, options.persist ?? false);
+    const exact = exactModel(available, trimmed);
+    if (exact !== undefined) {
+      await selectModel(host, exact, options.persist ?? false);
       return;
     }
   }
@@ -291,18 +298,22 @@ export async function runModel(
       selector.dispose();
       void (model === undefined ? Promise.resolve() : selectModel(host, model, persist)).then(resolve);
     };
+    const ids = new Set(available.map(modelKey));
     const selector = new ModelSelectorComponent(
       host.tui,
       session.model,
       session.modelRuntime,
-      session.scopedModels,
+      session.scopedModels.filter(({ model }) => ids.has(modelKey(model))),
       (model) => finish(model, options.persist ?? false),
       () => finish(undefined, false),
       trimmed === "" ? undefined : trimmed,
       (model) => finish(model, true),
+      savedDefault(session.settingsManager),
     );
     restore = host.takeEditorSlot(selector);
   });
+  // The picker may have refreshed the catalog even when dismissed without a selection.
+  await afterCatalogChange(host);
 }
 
 /** `/trust`: same options and store as the first-run prompt (src/trust-prompt.ts), for the current project root. */
@@ -339,7 +350,10 @@ export async function runTrust(host: CommandHost): Promise<void> {
 
 async function selectModel(host: CommandHost, model: Model, persist: boolean): Promise<void> {
   try {
-    await host.session().setModel(model, { persist });
+    const session = host.session();
+    const current = session.modelRuntime.getAvailableSnapshot().find(candidate => modelKey(candidate) === modelKey(model));
+    if (!current) throw new Error("Model no longer available");
+    await session.setModel(current, { persist });
     host.notice(persist ? `Default model: ${model.provider}/${model.id}` : `Model: ${model.provider}/${model.id}`);
   } catch (error) {
     host.notice(`Could not switch to ${model.provider}/${model.id}: ${errorText(error)}`, "error");

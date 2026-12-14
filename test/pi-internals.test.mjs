@@ -117,6 +117,13 @@ const registry = [
     },
   },
   {
+    id: "model-thinking-levels",
+    async check() {
+      const { MODEL_THINKING_LEVELS } = await import("@earendil-works/pi-ai/providers/model-schema");
+      assert.deepEqual(MODEL_THINKING_LEVELS, ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+    },
+  },
+  {
     id: "magpie-protocol-apis",
     async check() {
       const factories = [

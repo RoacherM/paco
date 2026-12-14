@@ -41,19 +41,17 @@ function runApp(t, extensions, steps, { settings, inspect, env: extraEnv = {} } 
 
 test("/thinking sets the level directly, rejects an unknown level, and offers a selector", (t) => {
   const { text: out, marks } = runApp(t, [fixture("faux-reasoning-model.mjs")], [
-    ["waitReady"], ["mark", "initial"],
-    ["type", "/thinking bogus"], ["key", "enter"], ["wait", 300], ["mark", "invalid"],
-    ["type", "/thinking high"], ["key", "enter"], ["wait", 300], ["mark", "afterArg"],
-    ["type", "/thinking"], ["key", "enter"], ["wait", 400], ["mark", "selectorOpen"],
-    // Current level is "high" (the tallest level) at this point, so "up" actually moves the
-    // highlight, unlike "down", which would just clamp at the last item.
-    ["key", "up"], ["wait", 100], ["key", "enter"], ["wait", 300], ["mark", "afterSelector"],
+    ["waitReady"], ["waitFor", "thinker (high)", { all: true }], ["mark", "initial"],
+    ["type", "/thinking bogus"], ["key", "enter"], ["waitFor", "Unknown thinking level"], ["mark", "invalid"],
+    ["type", "/thinking low"], ["key", "enter"], ["waitFor", "thinker (low)"], ["mark", "afterArg"],
+    ["type", "/thinking"], ["key", "enter"], ["waitFor", "to set as default"], ["mark", "selectorOpen"],
+    ["key", "down"], ["key", "enter"], ["waitFor", "thinker (medium)"], ["mark", "afterSelector"],
     ["key", "ctrl+d"],
   ]);
-  assert.match(marks.initial, /\(medium\)/);
+  assert.match(marks.initial, /\(high\)/);
   assert.match(marks.invalid, /Unknown thinking level "bogus"/);
-  assert.match(marks.afterArg, /Thinking level: high/);
-  assert.match(marks.afterArg, /\(high\)/);
+  assert.match(marks.afterArg, /Thinking level: low/);
+  assert.match(marks.afterArg, /\(low\)/);
   // The selector lists every level the reasoning model supports.
   for (const level of ["off", "minimal", "low", "medium", "high"]) assert.match(marks.selectorOpen, new RegExp(level));
   assert.match(marks.afterSelector.slice(marks.selectorOpen.length), /Thinking level: medium/);

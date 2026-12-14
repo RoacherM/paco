@@ -115,7 +115,7 @@ interface FlagTableEntry {
 export const PACO_FLAG_TABLE: readonly FlagTableEntry[] = [
   { flags: ["--provider"], arity: "value", handler: "forward", help: "--provider <name>              Provider to search for --model (requires --model)" },
   { flags: ["--model"], arity: "value", handler: "forward", help: "--model <pattern>               Model pattern or ID (\"provider/id\", optional \":<thinking>\")" },
-  { flags: ["--thinking"], arity: "value", handler: "forward", help: "--thinking <level>              Thinking level: off, minimal, low, medium, high, xhigh, max" },
+  { flags: ["--thinking"], arity: "value", handler: "forward", help: "--thinking <level>              Thinking level: off, minimal, low, medium, high (default), xhigh, max" },
   { flags: ["--api-key"], arity: "value", handler: "forward", help: "--api-key <key>                 API key (defaults to env vars)" },
   { flags: ["--models"], arity: "value", handler: "forward", help: "--models <patterns>             Comma-separated model patterns for cycling" },
   { flags: ["-c", "--continue"], arity: "none", handler: "forward", help: "-c, --continue                  Continue previous session" },
@@ -154,6 +154,18 @@ export interface PacoArgs {
   version: boolean;
   projectTrustOverride: boolean | undefined;
   passthrough: string[];
+}
+
+function optionValue(argv: readonly string[], index: number): string {
+  const flag = argv[index]!;
+  const value = argv[index + 1];
+  // A missing model/mode value must not consume a mode switch and start an interactive session.
+  // Free-text values like --name and paths may themselves start with a dash.
+  const choice = ["--provider", "--model", "--models", "--thinking", "--mode"].includes(flag);
+  if (value === undefined || (choice && (FLAG_LOOKUP.has(value) || value === "--"))) {
+    throw new PacoArgumentError(`${flag} requires a value`);
+  }
+  return value;
 }
 
 export function parsePacoArgs(argv: readonly string[]): PacoArgs {
@@ -241,11 +253,8 @@ export function parsePacoArgs(argv: readonly string[]): PacoArgs {
       case "forward":
         passthrough.push(argument);
         if (entry.arity === "value") {
-          if (index + 1 >= argv.length) {
-            throw new PacoArgumentError(`${argument} requires a value`);
-          }
+          passthrough.push(optionValue(argv, index));
           index += 1;
-          passthrough.push(argv[index]!);
         }
         break;
     }
@@ -312,6 +321,11 @@ export function renderHelp(extensionFlags: readonly ExtensionFlagLike[] = []): s
 Usage:
   paco [options] [--] [@files...] [messages...]
   paco <subcommand> [options]
+
+On a terminal:
+  paco                  Open an interactive session
+  paco "prompt"         Send the prompt and stay in the session
+  paco -p "prompt"      Print the answer and exit
 
 Subcommands:
   paco update [--self|--extensions|--models|--all] [<source>]     Update paco, extensions, or the model catalog
