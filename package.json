@@ -1,6 +1,6 @@
 {
   "name": "paco",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "description": "A customizable terminal coding agent with a focused TUI, skills, MCP, hooks, and isolated subagents.",
   "type": "module",
