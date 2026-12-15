@@ -1,18 +1,14 @@
-// Compact dispatch rows in the Paco transcript. The registry is consulted only for live activity
-// and when opening a page. A finished call describes its own result even if a job is later resumed.
+// Compact dispatch tool rows in the Paco transcript. A finished call describes its own result even
+// if a job is later resumed.
 import type { AgentToolResult, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 
 import { piTui } from "../tui/pi-tui.js";
 import { CallLine, failureRow, formatToolDuration, LinesComponent, setCallSummary, textContent } from "../tui/tools/common.js";
-import { bashRenderers } from "../tui/tools/mutating.js";
 import type { ToolRenderContext, ToolRenderers } from "../tui/tools/types.js";
-import type { DispatchRuntime } from "./dispatch/runtime.js";
-import { recordsFrom, sanitizeDispatchLine, statusCounts, statusLabel, taskName, taskRecord, taskSummary, taskText, type TaskRecord } from "./dispatch/task-state.js";
-import type { TaskPage } from "./dispatch/task-window.js";
+import { recordsFrom, sanitizeDispatchLine, statusCounts, statusLabel, taskName, taskSummary, taskText, type TaskRecord } from "./dispatch/task-state.js";
 
 const { truncateToWidth, visibleWidth } = piTui;
-type Runtime = () => DispatchRuntime | undefined;
 type Args = Record<string, unknown>;
 interface State { records?: TaskRecord[] }
 
@@ -24,22 +20,6 @@ function shortId(value: unknown): string {
 function references(args: Args): string[] {
   const ids = Array.isArray(args.ids) ? args.ids : [args.id ?? args.jobId ?? args.name];
   return ids.filter((id): id is string => typeof id === "string" && id.length > 0);
-}
-
-function openTarget(runtime: Runtime, page: TaskPage) {
-  const id = page.kind === "detail" ? page.id : "";
-  const title = id ? `task ${taskText(id).replace(/^job_/, "")}` : "Tasks";
-  return { title, open: () => runtime()?.openView?.(page) };
-}
-
-function pageFor(verb: string, args: Args, items: TaskRecord[] | undefined): TaskPage {
-  const records = items ?? references(args).map(id => ({ id, status: "unavailable" }));
-  const first = records[0];
-  if (first && records.length === 1 && !Array.isArray(args.tasks) && !(verb === "status" && !args.id && !args.jobId)) {
-    return { kind: "detail", id: first.id, saved: first };
-  }
-  const title = verb === "wait" ? "Wait results" : verb === "task" ? "Parallel tasks" : "Tasks";
-  return records.length || items ? { kind: "items", items: records, title } : { kind: "items", title };
 }
 
 function callBody(verb: string, args: Args, theme: Theme): string {
@@ -56,40 +36,18 @@ function callBody(verb: string, args: Args, theme: Theme): string {
   return `${theme.fg("toolTitle", action)}${prefix} ${label}`;
 }
 
+/** A task call row: the body and its status/result summary. If both do not fit on one line, the
+ * summary moves to its own row so a long result never drops the completion status. */
 class TaskCall extends CallLine {
-  private readonly hits = new Map<number, TaskRecord>();
-  private renderedRows = 1;
-
-  constructor(private readonly verb: string, private readonly args: Args, theme: Theme, context: ToolRenderContext, private readonly runtime: Runtime) {
+  constructor(verb: string, args: Args, theme: Theme, context: ToolRenderContext) {
     super("◆", theme, callBody(verb, args, theme), context, args.background || args.role === "peer" ? theme.fg("muted", "bg") : "");
   }
 
   private get records(): TaskRecord[] | undefined { return (this.context.state as State | undefined)?.records; }
 
-  override inspectTargetAt(row: number) {
-    if (row < 0 || row >= this.renderedRows) return undefined;
-    const item = this.hits.get(row);
-    return openTarget(this.runtime, item ? { kind: "detail", id: item.id, saved: item } : pageFor(this.verb, this.args, this.records));
-  }
-
   override render(width: number): string[] {
     const records = this.records;
-    this.hits.clear();
-    const rows = !records || this.context.isError ? super.render(width) : this.summaryRows(width);
-    if (records && Array.isArray(this.args.tasks) && !this.context.expanded) {
-      for (const item of records.slice(0, 4)) {
-        this.hits.set(rows.length, item);
-        const name = this.theme.fg("text", taskName(item));
-        const summary = taskSummary(item);
-        const tail = summary ? this.theme.fg("toolOutput", ` · ${summary}`) : "";
-        rows.push(truncateToWidth(`  ${statusLabel(this.theme, item)}  ${name}${tail}`, width, "…"));
-      }
-    }
-    this.renderedRows = rows.length;
-    return rows;
-  }
-
-  private summaryRows(width: number): string[] {
+    if (!records || this.context.isError) return super.render(width);
     const summary: string = this.context.state.callSummary ?? "";
     const duration = this.context.durationMs;
     const time = duration === undefined ? "" : this.theme.fg("muted", `  ${formatToolDuration(duration)}`);
@@ -136,7 +94,7 @@ export function renderPacoDispatchResult(result: AgentToolResult<unknown>, optio
   const details = (result.details ?? {}) as Args;
   const items = recordsFrom(details);
   if (items) {
-    const state: State = context.state;
+    const state: State | undefined = context.state;
     if (state) state.records = items;
     setCallSummary(context, summarize(theme, items, details.waitEnd));
     return resultRows(theme, items, options);
@@ -151,30 +109,9 @@ export function renderPacoDispatchResult(result: AgentToolResult<unknown>, optio
   return new LinesComponent(options.expanded ? text.split("\n").map(sanitizeDispatchLine) : []);
 }
 
-export function taskRenderers(verb: string, runtime: Runtime): ToolRenderers {
+export function taskRenderers(verb: string): ToolRenderers {
   return {
-    renderCall: (args, theme, context) => new TaskCall(verb, args ?? {}, theme, context, runtime),
+    renderCall: (args, theme, context) => new TaskCall(verb, args ?? {}, theme, context),
     renderResult: renderPacoDispatchResult,
-  };
-}
-
-export function dispatchBashRenderers(runtime: Runtime): ToolRenderers {
-  return {
-    renderCall(args, theme, context) {
-      const line = bashRenderers.renderCall!(args, theme, context) as CallLine;
-      line.inspect = () => {
-        const item = (context.state as State | undefined)?.records?.[0];
-        return item && openTarget(runtime, { kind: "detail", id: item.id, saved: item });
-      };
-      return line;
-    },
-    renderResult(result, options, theme, context) {
-      const item = taskRecord(result.details?.dispatch);
-      if (item && context.state) {
-        context.state.records = [item];
-        setCallSummary(context, theme.fg("accent", "Log ›"));
-      }
-      return bashRenderers.renderResult!(result, options, theme, context);
-    },
   };
 }

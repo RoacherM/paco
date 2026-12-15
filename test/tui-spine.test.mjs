@@ -72,7 +72,7 @@ test("a settled turn is one spine: trunk, branches, a red failure branch, closed
     " │ ◇ thought",
     " │   Checking.",
     " │",
-    " ├─$ npm test  <t>",
+    " ├─› npm test  <t>",
     // A failed call settles on a red ×.
     " ├─× false",
     " ├─  ✗ exit 1 · boom",
@@ -124,8 +124,8 @@ test("a replayed turn gets the same spine, ending at its last row (replay has no
     assistant([{ type: "text", text: "Listed." }]),
   ]));
   const rows = lines(t);
-  const start = rows.findIndex((row) => row.includes("$ ls"));
-  assert.deepEqual(rows.slice(start), [`${" ├─$ ls".padEnd(76)}····`, " │", " │   Listed."]);
+  const start = rows.findIndex((row) => row.includes("› ls"));
+  assert.deepEqual(rows.slice(start), [`${" ├─› ls".padEnd(76)}····`, " │", " │   Listed."]);
 });
 
 test("consecutive tool rows sit together, across messages and around a group line", () => {
@@ -136,9 +136,9 @@ test("consecutive tool rows sit together, across messages and around a group lin
   runTool(t, "read", "r2", { args: { path: "b.ts" } });
   runTool(t, "edit", "e1", { args: { path: "a.ts" } });
   const rows = lines(t);
-  const start = rows.findIndex((row) => row.includes("$ make"));
+  const start = rows.findIndex((row) => row.includes("› make"));
   const settled = rows.slice(start, start + 3);
-  assert.deepEqual(settled.map((row) => row.replace(/ +[▏▎▍▌▋▊▉█][▏▎▍▌▋▊▉█·]{3}$/, "")), [" ├─$ make", " ├─◈ Read 2 files", " ├─◆ edit a.ts · +0 −0"]);
+  assert.deepEqual(settled.map((row) => row.replace(/ +[▏▎▍▌▋▊▉█][▏▎▍▌▋▊▉█·]{3}$/, "")), [" ├─› make", " ├─◈ Read 2 files", " ├─◆ edit a.ts · +0 −0"]);
   // One column: the three bars (the group row's is its members' total) start at the same column.
   assert.equal(new Set(settled.map((row) => row.search(/[▏▎▍▌▋▊▉█]/))).size, 1, JSON.stringify(settled));
 });
@@ -150,12 +150,12 @@ test("a click on a tool row whose blank row was left out still reaches it (W2 mo
   runTool(t, "bash", "b2", { args: { command: "printf 'one\\ntwo'" }, text: "one\ntwo" });
   const rows = lines(t);
   const y = rows.findIndex((row) => row.includes("printf"));
-  assert.equal(rows[y - 1].includes("$ make"), true, "the second call sits right under the first");
+  assert.equal(rows[y - 1].includes("› make"), true, "the second call sits right under the first");
   const click = { type: "click", button: "left", x: 6, y, screenX: 6, screenY: y, width: 80, height: rows.length, shift: false, alt: false, ctrl: false };
   assert.ok(t.root.handleMouse(click)?.handled, "the click on the call row is handled");
   const after = lines(t);
   // Expanded, the time is a number in the bar's place.
-  assert.deepEqual(after.slice(y, y + 3).map((row) => row.replace(/ +\d+ms$/, "")), [" ├─$ printf 'one\\ntwo'", " │   one", " │   two"], "the click expanded this tool, not its neighbour");
+  assert.deepEqual(after.slice(y, y + 3).map((row) => row.replace(/ +\d+ms$/, "")), [" ├─› printf 'one\\ntwo'", " │   one", " │   two"], "the click expanded this tool, not its neighbour");
   // And a click on the first one still lands on it.
   const first = { ...click, y: y - 1, screenY: y - 1, height: after.length };
   assert.ok(t.root.handleMouse(first)?.handled);
@@ -209,8 +209,8 @@ test("#10/#11 a running bash with 12 lines: the newest 5 under the call row, the
   }
   t.handle({ type: "tool_execution_end", toolName: "bash", toolCallId: "b1", result: { content: [{ type: "text", text: output }] }, isError: false, durationMs: 900 });
   const rows = lines(t);
-  // Its marker may still be shaking as it lands (× +), then `$`.
-  const call = rows.findIndex((row) => /[$+×] make/.test(row));
+  // Its marker may still be shaking as it lands (× +), then `›`.
+  const call = rows.findIndex((row) => /[›+×] make/.test(row));
   assert.equal(call, rows.length - 1, `#11: only the call row is left\n${rows.join("\n")}`);
   assert.deepEqual(carriages(t.root.render(80)), [], "#11: the carriage left the block (the turn has nothing else being written)");
 });
@@ -289,7 +289,7 @@ test("a !cmd on its own gets no spine; inside a turn it branches like a tool", a
   block.appendOutput("a\n");
   block.setComplete(0, false);
   t.addBlock(block);
-  assert.ok(lines(t).some((row) => row.startsWith("   $ ls")), lines(t).join("\n"));
+  assert.ok(lines(t).some((row) => row.startsWith("   › ls")), lines(t).join("\n"));
 
   const turn = transcript();
   turn.handle({ type: "message_start", message: user("go") });
@@ -300,7 +300,7 @@ test("a !cmd on its own gets no spine; inside a turn it branches like a tool", a
   turn.addBlock(inner);
   reply(turn, [{ type: "text", text: "Done." }]);
   const rows = lines(turn);
-  assert.ok(rows.some((row) => /^ ├─\$ ls/.test(row)), rows.join("\n"));
+  assert.ok(rows.some((row) => /^ ├─› ls/.test(row)), rows.join("\n"));
   assert.ok(rows.includes(" │   a"), rows.join("\n"));
 });
 
@@ -655,7 +655,7 @@ test("a call that finishes as a long reply pushes it out of the tip never shakes
   const markers = [strip(tr.root.render(80).find((row) => strip(row).includes("npm test")))[3]];
   const before = screen.fullRedraws;
   for (let i = 0; i < 6; i += 1) { now += 80; screen.renderNow(); markers.push(strip(tr.root.render(80).find((row) => strip(row).includes("npm test")))[3]); }
-  assert.deepEqual([...new Set(markers)], ["$"], "settled at once outside the tip");
+  assert.deepEqual([...new Set(markers)], ["›"], "settled at once outside the tip");
   assert.equal(screen.fullRedraws - before, 0);
 });
 

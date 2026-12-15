@@ -14,7 +14,7 @@ export const GLYPHS = {
   user: "❯",
   /** Thinking and replies; paired with the tools' filled `◆`. */
   model: "◇",
-  shell: "$",
+  shell: "›",
   tool: "◆",
   group: "◈",
   event: "·",

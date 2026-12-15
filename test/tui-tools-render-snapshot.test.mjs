@@ -25,6 +25,10 @@ const theme = installPacoTheme(agentDir, "dark");
 const fg = (color, text) => theme.fg(color, text);
 const b = (text) => theme.bold(text);
 const out = (value) => fg("toolOutput", value);
+// A shell command on the bash call row: the shell-command tone, distinct from arguments.
+const cmd = (value) => fg("customMessageLabel", value);
+// The call line's verb (read/grep/edit/...): the title tone, distinct from its argument.
+const verb = (value) => fg("toolTitle", value);
 // The call line's tail (tools/common.ts CallLine): ` · <summary>` and the run time, both dim.
 const dot = fg("dim", " · ");
 const CWD = "/w";
@@ -59,19 +63,19 @@ const numbered = (n, prefix = "line") => Array.from({ length: n }, (_, i) => `${
 
 test("snapshot: read call", () => {
   assert.deepEqual(readRenderers.renderCall({ path: "/w/src/a.ts" }, theme, ctx()).render(80), [
-    `${out("read")} ${out("src/a.ts")}`,
+    `${verb("read")} ${out("src/a.ts")}`,
   ]);
   assert.deepEqual(readRenderers.renderCall({ path: "src/a.ts", offset: 10, limit: 5 }, theme, ctx()).render(80), [
-    `${out("read")} ${out("src/a.ts")}${fg("muted", ":10-14")}`,
+    `${verb("read")} ${out("src/a.ts")}${fg("muted", ":10-14")}`,
   ]);
   assert.deepEqual(readRenderers.renderCall({ file_path: "./x.txt", offset: 3 }, theme, ctx()).render(80), [
-    `${out("read")} ${out("x.txt")}${fg("muted", ":3")}`,
+    `${verb("read")} ${out("x.txt")}${fg("muted", ":3")}`,
   ]);
   assert.deepEqual(readRenderers.renderCall({ path: "/elsewhere/y.md", limit: 2 }, theme, ctx()).render(80), [
-    `${out("read")} ${out("/elsewhere/y.md")}${fg("muted", ":1-2")}`,
+    `${verb("read")} ${out("/elsewhere/y.md")}${fg("muted", ":1-2")}`,
   ]);
   assert.deepEqual(readRenderers.renderCall({ path: "a.ts" }, theme, ctx({ durationMs: 16 })).render(80), [
-    withBar(`${out("read")} ${out("a.ts")}`, 16, 80),
+    withBar(`${verb("read")} ${out("a.ts")}`, 16, 80),
   ]);
 });
 
@@ -86,11 +90,11 @@ test("snapshot: read result collapsed, expanded, and errors", () => {
     return readRenderers.renderCall(args, theme, context).render(80);
   };
 
-  assert.deepEqual(collapsedCall(text("a\nb\nc\n")), [`${out("read")} ${out("notes.txt")}${dot}${fg("dim", "3 lines")}`]);
-  assert.deepEqual(collapsedCall(text("only")), [`${out("read")} ${out("notes.txt")}${dot}${fg("dim", "1 line")}`]);
+  assert.deepEqual(collapsedCall(text("a\nb\nc\n")), [`${verb("read")} ${out("notes.txt")}${dot}${fg("dim", "3 lines")}`]);
+  assert.deepEqual(collapsedCall(text("only")), [`${verb("read")} ${out("notes.txt")}${dot}${fg("dim", "1 line")}`]);
   assert.deepEqual(
     collapsedCall(text("a\nb", { details: { truncation: { totalLines: 120 } } })),
-    [`${out("read")} ${out("notes.txt")}${dot}${fg("dim", "120 lines")}`],
+    [`${verb("read")} ${out("notes.txt")}${dot}${fg("dim", "120 lines")}`],
   );
 
   const short = "one\n\ttwo\nthree\n\n";
@@ -134,16 +138,16 @@ function collapsedCall(renderers, callArgs, result, context = ctx({ args: callAr
 
 test("snapshot: grep call and result", () => {
   assert.deepEqual(grepRenderers.renderCall({ pattern: "foo", path: "/w/src", glob: "*.ts" }, theme, ctx()).render(80), [
-    `${out("grep")} ${out("/foo/")}${out(" in src")} ${fg("muted", "(*.ts)")}`,
+    `${verb("grep")} ${out("/foo/")}${out(" in src")} ${fg("muted", "(*.ts)")}`,
   ]);
-  assert.deepEqual(grepRenderers.renderCall({}, theme, ctx()).render(80), [`${out("grep")} ${out("[missing pattern]")}`]);
+  assert.deepEqual(grepRenderers.renderCall({}, theme, ctx()).render(80), [`${verb("grep")} ${out("[missing pattern]")}`]);
 
   const args = { pattern: "foo" };
   assert.deepEqual(collapsedCall(grepRenderers, args, text("a.ts:1:foo\na.ts:3:foo\nb.ts:2:foo")), [
-    `${out("grep")} ${out("/foo/")}${dot}${fg("dim", "3 matches in 2 files")}`,
+    `${verb("grep")} ${out("/foo/")}${dot}${fg("dim", "3 matches in 2 files")}`,
   ]);
   assert.deepEqual(collapsedCall(grepRenderers, args, text("a.ts:1:foo")), [
-    `${out("grep")} ${out("/foo/")}${dot}${fg("dim", "1 match in 1 file")}`,
+    `${verb("grep")} ${out("/foo/")}${dot}${fg("dim", "1 match in 1 file")}`,
   ]);
   assert.deepEqual(grepRenderers.renderResult(text("No matches found"), expanded, theme, ctx({ args })).render(80), [
     fg("muted", "No matches found"),
@@ -167,15 +171,15 @@ test("snapshot: grep call and result", () => {
 
 test("snapshot: find call and result", () => {
   assert.deepEqual(findRenderers.renderCall({ pattern: "*.ts", path: "/w/src" }, theme, ctx()).render(80), [
-    `${out("find")} ${out("*.ts in src")}`,
+    `${verb("find")} ${out("*.ts in src")}`,
   ]);
-  assert.deepEqual(findRenderers.renderCall({}, theme, ctx()).render(80), [`${out("find")} ${out("")}`]);
+  assert.deepEqual(findRenderers.renderCall({}, theme, ctx()).render(80), [`${verb("find")} ${out("")}`]);
 
   const args = { pattern: "*.ts" };
-  assert.deepEqual(collapsedCall(findRenderers, args, text("a.ts\nb.ts\n")), [`${out("find")} ${out("*.ts")}${dot}${fg("dim", "2 entries")}`]);
-  assert.deepEqual(collapsedCall(findRenderers, args, text("a.ts")), [`${out("find")} ${out("*.ts")}${dot}${fg("dim", "1 entry")}`]);
+  assert.deepEqual(collapsedCall(findRenderers, args, text("a.ts\nb.ts\n")), [`${verb("find")} ${out("*.ts")}${dot}${fg("dim", "2 entries")}`]);
+  assert.deepEqual(collapsedCall(findRenderers, args, text("a.ts")), [`${verb("find")} ${out("*.ts")}${dot}${fg("dim", "1 entry")}`]);
   const none = text("No files found matching pattern");
-  assert.deepEqual(collapsedCall(findRenderers, args, none), [`${out("find")} ${out("*.ts")}${dot}${fg("dim", "0 entries")}`]);
+  assert.deepEqual(collapsedCall(findRenderers, args, none), [`${verb("find")} ${out("*.ts")}${dot}${fg("dim", "0 entries")}`]);
   assert.deepEqual(findRenderers.renderResult(none, expanded, theme, ctx({ args })).render(80), [fg("muted", "No files found matching pattern")]);
   const entries = numbered(12, "file");
   assert.deepEqual(findRenderers.renderResult(text(entries.join("\n")), expanded, theme, ctx({ args })).render(80), [
@@ -195,13 +199,13 @@ test("snapshot: find call and result", () => {
 });
 
 test("snapshot: ls call and result", () => {
-  assert.deepEqual(lsRenderers.renderCall({ path: "/w/src" }, theme, ctx()).render(80), [`${out("ls")} ${out("src")}`]);
-  assert.deepEqual(lsRenderers.renderCall({}, theme, ctx()).render(80), [`${out("ls")} ${out(".")}`]);
+  assert.deepEqual(lsRenderers.renderCall({ path: "/w/src" }, theme, ctx()).render(80), [`${verb("ls")} ${out("src")}`]);
+  assert.deepEqual(lsRenderers.renderCall({}, theme, ctx()).render(80), [`${verb("ls")} ${out(".")}`]);
 
   const args = { path: "src" };
-  assert.deepEqual(collapsedCall(lsRenderers, args, text("a/\nb.ts")), [`${out("ls")} ${out("src")}${dot}${fg("dim", "2 entries")}`]);
+  assert.deepEqual(collapsedCall(lsRenderers, args, text("a/\nb.ts")), [`${verb("ls")} ${out("src")}${dot}${fg("dim", "2 entries")}`]);
   const empty = text("(empty directory)");
-  assert.deepEqual(collapsedCall(lsRenderers, args, empty), [`${out("ls")} ${out("src")}${dot}${fg("dim", "0 entries")}`]);
+  assert.deepEqual(collapsedCall(lsRenderers, args, empty), [`${verb("ls")} ${out("src")}${dot}${fg("dim", "0 entries")}`]);
   assert.deepEqual(lsRenderers.renderResult(empty, expanded, theme, ctx({ args })).render(80), [fg("muted", "(empty directory)")]);
   const entries = numbered(11, "entry");
   assert.deepEqual(lsRenderers.renderResult(text(entries.join("\n")), expanded, theme, ctx({ args: {} })).render(80), [
@@ -236,9 +240,9 @@ test("snapshot: narrow widths truncate each line, the call line's tail first", (
   readRenderers.renderResult(text("a\nb\nc"), collapsed, theme, context);
   const call = readRenderers.renderCall(context.args, theme, context);
   const tail = `${dot}${fg("dim", "3 lines")}`;
-  assert.deepEqual(call.render(18), [`${piTui.truncateToWidth(`${out("read")} ${out("notes.txt")}`, 8, fg("dim", "…"))}${tail}`]);
+  assert.deepEqual(call.render(18), [`${piTui.truncateToWidth(`${verb("read")} ${out("notes.txt")}`, 8, fg("dim", "…"))}${tail}`]);
   // A tail wider than the line is dropped, not cut.
-  assert.deepEqual(call.render(8), [piTui.truncateToWidth(`${out("read")} ${out("notes.txt")}`, 8, fg("dim", "…"))]);
+  assert.deepEqual(call.render(8), [piTui.truncateToWidth(`${verb("read")} ${out("notes.txt")}`, 8, fg("dim", "…"))]);
   const error = [fg("error", "✗ a long error message"), fg("error", "second")];
   assert.deepEqual(editRenderers.renderResult(text("a long error message\nsecond"), expanded, theme, ctx({ isError: true })).render(6), [
     piTui.truncateToWidth(error[0], 6),
@@ -249,12 +253,12 @@ test("snapshot: narrow widths truncate each line, the call line's tail first", (
 // ── edit / write ─────────────────────────────────────────────────────────────
 
 test("snapshot: edit call and collapsed summary", () => {
-  assert.deepEqual(editRenderers.renderCall({ path: "/w/src/a.ts" }, theme, ctx()).render(80), [out("edit src/a.ts")]);
-  assert.deepEqual(editRenderers.renderCall({ file_path: "b.ts" }, theme, ctx()).render(80), [out("edit b.ts")]);
-  assert.deepEqual(editRenderers.renderCall({}, theme, ctx()).render(80), [out("edit")]);
+  assert.deepEqual(editRenderers.renderCall({ path: "/w/src/a.ts" }, theme, ctx()).render(80), [`${verb("edit")} ${out("src/a.ts")}`]);
+  assert.deepEqual(editRenderers.renderCall({ file_path: "b.ts" }, theme, ctx()).render(80), [`${verb("edit")} ${out("b.ts")}`]);
+  assert.deepEqual(editRenderers.renderCall({}, theme, ctx()).render(80), [verb("edit")]);
 
   const summary = (diff) => collapsedCall(editRenderers, { path: "a.ts" }, { content: [], details: { diff } }, ctx({ durationMs: 40 }));
-  const call = (tail) => [withBar(`${out("edit a.ts")}${dot}${tail}`, 40, 80)];
+  const call = (tail) => [withBar(`${verb("edit")} ${out("a.ts")}${dot}${tail}`, 40, 80)];
   assert.deepEqual(summary("- 1 a\n+ 1 b\n+ 2 c"), call(`${fg("toolDiffAdded", "+2")} ${fg("toolDiffRemoved", "−1")}`));
   assert.deepEqual(summary("+ 1 b"), call(fg("toolDiffAdded", "+1")));
   assert.deepEqual(summary("- 1 a\n- 2 b"), call(fg("toolDiffRemoved", "−2")));
@@ -298,11 +302,11 @@ test("snapshot: edit and write errors", () => {
 });
 
 test("snapshot: write call and result", () => {
-  assert.deepEqual(writeRenderers.renderCall({ path: "/w/config/app.json" }, theme, ctx()).render(80), [out("write config/app.json")]);
+  assert.deepEqual(writeRenderers.renderCall({ path: "/w/config/app.json" }, theme, ctx()).render(80), [`${verb("write")} ${out("config/app.json")}`]);
   const callWith = (content) => writeRenderers.renderCall({ path: "a.json", content }, theme, ctx()).render(80);
-  assert.deepEqual(callWith("a\nb\nc\n"), [`${out("write a.json")}${dot}${fg("dim", "3 lines")}`]);
-  assert.deepEqual(callWith("a"), [`${out("write a.json")}${dot}${fg("dim", "1 line")}`]);
-  assert.deepEqual(callWith(""), [`${out("write a.json")}${dot}${fg("dim", "0 lines")}`]);
+  assert.deepEqual(callWith("a\nb\nc\n"), [`${verb("write")} ${out("a.json")}${dot}${fg("dim", "3 lines")}`]);
+  assert.deepEqual(callWith("a"), [`${verb("write")} ${out("a.json")}${dot}${fg("dim", "1 line")}`]);
+  assert.deepEqual(callWith(""), [`${verb("write")} ${out("a.json")}${dot}${fg("dim", "0 lines")}`]);
 
   const result = text("Successfully wrote");
   const render = (content, options) => writeRenderers.renderResult(result, options, theme, ctx({ args: { content } })).render(80);
@@ -325,9 +329,9 @@ test("snapshot: write call and result", () => {
 // ── bash tool ────────────────────────────────────────────────────────────────
 
 test("snapshot: bash tool call and results", () => {
-  assert.deepEqual(bashRenderers.renderCall({ command: "npm test\necho done" }, theme, ctx()).render(80), [`${out("npm test")}${dot}${fg("dim", "+1 lines")}`]);
-  assert.deepEqual(bashRenderers.renderCall({}, theme, ctx()).render(80), [out("")]);
-  assert.deepEqual(bashRenderers.renderCall({ command: "cd /w && make" }, theme, ctx({ durationMs: 2100 })).render(80), [withBar(out("make"), 2100, 80)]);
+  assert.deepEqual(bashRenderers.renderCall({ command: "npm test\necho done" }, theme, ctx()).render(80), [`${cmd("npm")} ${out("test")}${dot}${fg("dim", "+1 lines")}`]);
+  assert.deepEqual(bashRenderers.renderCall({}, theme, ctx()).render(80), [""]);
+  assert.deepEqual(bashRenderers.renderCall({ command: "cd /w && make" }, theme, ctx({ durationMs: 2100 })).render(80), [withBar(cmd("make"), 2100, 80)]);
 
   const outs = (lines) => lines.map((line) => fg("toolOutput", line));
   const render = (result, options, context = ctx()) => bashRenderers.renderResult(result, options, theme, context).render(80);
@@ -355,7 +359,7 @@ test("snapshot: bash tool call and results", () => {
 
 test("snapshot: tool block frame around a built-in renderer", () => {
   const framed = toolBlock("bash", bashRenderers);
-  const call = out("make");
+  const call = cmd("make");
   // The running pulse is the turn spine's (src/tui/spine.ts), not the block's. The marker column is
   // the rotating x while it runs: `+` or `×` in accent.
   // Running: the time so far (well under 10ms here: the bar's first eighth).
@@ -363,10 +367,10 @@ test("snapshot: tool block frame around a built-in renderer", () => {
   assert.ok([fg("accent", "+"), fg("accent", "×")].some((x) => runningRow === `   ${x} ${withBar(call, 0, 75)}`), JSON.stringify(runningRow));
   // Arguments still streaming: a dim `+`, not turning yet, and no clock until it starts.
   assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx({ isPartial: true, executionStarted: false })).render(80), [`   ${fg("dim", "+")} ${call}`]);
-  assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx()).render(80), [`   ${fg("accent", "$")} ${call}`]);
+  assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx()).render(80), [`   ${fg("accent", "›")} ${call}`]);
   assert.deepEqual(framed.renderCall({ command: "make" }, theme, ctx({ isError: true })).render(80), [`   ${fg("error", "×")} ${call}`]);
   const read = toolBlock("read", readRenderers);
-  assert.deepEqual(read.renderCall({ path: "a.ts" }, theme, ctx()).render(80), [`   ${fg("success", "◆")} ${out("read")} ${out("a.ts")}`]);
+  assert.deepEqual(read.renderCall({ path: "a.ts" }, theme, ctx()).render(80), [`   ${fg("success", "◆")} ${verb("read")} ${out("a.ts")}`]);
   assert.deepEqual(framed.renderResult(text("a\nb"), expanded, theme, ctx()).render(80), [
     `     ${fg("toolOutput", "a")}`,
     `     ${fg("toolOutput", "b")}`,
@@ -427,11 +431,11 @@ test("snapshot: user bash block", () => {
   const [runningCall, ...runningRest] = running.render(80);
   assert.match(runningCall.replace(/\x1b\[[0-9;]*m/g, ""), /[▏▎▍▌·]···$/, "the time so far: under 10ms here, so `····`");
   assert.equal(piTui.visibleWidth(runningCall), 80, "the bar ends at the terminal's edge");
-  // Running: the rotating x where `$` settles.
+  // Running: the rotating x where `›` settles.
   const spin = runningCall.slice(3, runningCall.indexOf(" ", 3));
   assert.ok([fg("accent", "+"), fg("accent", "×")].includes(spin), JSON.stringify(spin));
   assert.deepEqual([runningCall.slice(0, runningCall.indexOf(" ".repeat(10))).replace(spin, "<x>"), ...runningRest], [
-    `   <x> ${out("seq 1 9")}`,
+    `   <x> ${cmd("seq")} ${out("1")} ${out("9")}`,
     // The running slice: the newest 5 lines.
     outRow("line 3"),
     outRow("line 4"),
@@ -446,7 +450,7 @@ test("snapshot: user bash block", () => {
   // The `!cmd` block paints every row `toolOutput`, the ellipsis included (8.4: kept on purpose).
   // Success takes no status row; a replayed command has no run time.
   assert.deepEqual(done.render(80), [
-    `   ${fg("accent", "$")} ${out("seq 1 20")}`,
+    `   ${fg("accent", "›")} ${cmd("seq")} ${out("1")} ${out("20")}`,
     outRow("line 1"),
     outRow("line 2"),
     outRow("… +15 lines"),
@@ -456,10 +460,10 @@ test("snapshot: user bash block", () => {
   ]);
 
   const failed = UserBashBlock.fromMessage(theme, { command: "false", output: "", exitCode: 2, cancelled: false, excludeFromContext: true });
-  assert.deepEqual(failed.render(80), [`   ${fg("error", "!×")} ${out("false")}`, `     ${fg("error", "✗ exit 2")}`]);
+  assert.deepEqual(failed.render(80), [`   ${fg("error", "!×")} ${cmd("false")}`, `     ${fg("error", "✗ exit 2")}`]);
   const crashed = UserBashBlock.fromMessage(theme, { command: "x", output: "a\r\nb", exitCode: undefined, cancelled: false });
-  assert.deepEqual(crashed.render(80), [`   ${fg("error", "×")} ${out("x")}`, outRow("a"), outRow("b"), `     ${fg("error", "✗ failed")}`]);
+  assert.deepEqual(crashed.render(80), [`   ${fg("error", "×")} ${cmd("x")}`, outRow("a"), outRow("b"), `     ${fg("error", "✗ failed")}`]);
   const cancelled = UserBashBlock.fromMessage(theme, { command: "sleep 9", output: "", exitCode: undefined, cancelled: true });
-  assert.deepEqual(cancelled.render(80), [`   ${fg("accent", "$")} ${out("sleep 9")}`, `     ${fg("warning", "(cancelled)")}`]);
+  assert.deepEqual(cancelled.render(80), [`   ${fg("accent", "›")} ${cmd("sleep")} ${out("9")}`, `     ${fg("warning", "(cancelled)")}`]);
 
 });

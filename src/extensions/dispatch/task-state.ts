@@ -11,7 +11,6 @@ export interface TaskState {
 
 export interface TaskRecord extends TaskState {
   id: string;
-  sessionId?: string;
   name?: string;
   agent?: string;
   label?: string;
@@ -39,17 +38,7 @@ function displayFields(item: Record<string, unknown>, id: string, status: string
   return record;
 }
 
-/** Registry summaries and worker reports name the same owner differently. */
-function withOwner(record: TaskRecord, item: Record<string, unknown>): TaskRecord | undefined {
-  for (const owner of [item.sessionId, item.originSessionId]) {
-    if (owner === undefined) continue;
-    if (typeof owner !== "string" || !owner || (record.sessionId !== undefined && owner !== record.sessionId)) return undefined;
-    record.sessionId = owner;
-  }
-  return record;
-}
-
-/** Accept the three shapes stored in tool history: registry rows, job reports and bash receipts. */
+/** Accept the three shapes stored in tool results: registry rows, job reports and bash receipts. */
 export function taskRecord(raw: unknown): TaskRecord | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const details = raw as Record<string, unknown>;
@@ -57,12 +46,7 @@ export function taskRecord(raw: unknown): TaskRecord | undefined {
   const id = taskText(item.id);
   const status = taskText(item.status);
   if (!id || id !== item.id || !status) return undefined;
-  return withOwner(displayFields(item, id, status), item);
-}
-
-/** Only the registry can confirm that work is still active. */
-export function archived(item: TaskRecord): TaskRecord {
-  return ["running", "queued", "pending"].includes(item.status) ? { ...item, status: "unavailable" } : item;
+  return displayFields(item, id, status);
 }
 
 export function recordsFrom(raw: unknown): TaskRecord[] | undefined {

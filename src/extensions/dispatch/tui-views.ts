@@ -1,13 +1,12 @@
-// Standalone Pi extension and Paco share the same task window, input lifecycle and receipts.
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isKeyRelease, matchesKey } from "@earendil-works/pi-tui";
+// Standalone Pi extension and Paco share the same task window, input lifecycle and notifications.
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { isKeyRelease, matchesKey, Text, type Component } from "@earendil-works/pi-tui";
 
 import { floatingWindowOptions } from "./floating-window.js";
 import type { DispatchRuntime } from "./runtime.js";
-import { liveItem } from "./task-content.js";
-import { TaskInventory } from "./task-inventory.js";
-import { receipt, taskNotice } from "./task-notices.js";
-import { outcome, statusStyle, taskText } from "./task-state.js";
+import { liveItem, sessionTasks, stripSystemFraming, textOf } from "./task-content.js";
+import { receipt } from "./task-notices.js";
+import { outcome, sanitizeDispatchLine, statusStyle, taskText } from "./task-state.js";
 import { TaskWindow, type TaskPage } from "./task-window.js";
 import { DISPATCH_NOTIFY_TYPE } from "./types.js";
 
@@ -44,24 +43,22 @@ function unreadCounts(runtime: DispatchRuntime): { done: number; failed: number 
   return { done, failed };
 }
 
-function statusText(inventory: TaskInventory): string | undefined {
-  const { runtime } = inventory;
+function statusText(runtime: DispatchRuntime): string | undefined {
   const seq = runtime.board?.maxSeq() ?? 0;
   const adapter = runtime.host.ui;
-  if (runtime.gate.ctx?.mode === "tui" && adapter?.status) return adapter.status(inventory.list(), seq);
+  if (runtime.gate.ctx?.mode === "tui" && adapter?.status) return adapter.status(sessionTasks(runtime), seq);
   const items = runtime.registry.listForSession(runtime.gate.sessionId());
   const extras = adapter?.extraItems?.() ?? [];
   const active = items.filter(i => i.active).length + extras.filter(e => e.active).length;
   return formatDispatchStatusText(active, seq, unreadCounts(runtime));
 }
 
-function createStatusSyncer(inventory: TaskInventory) {
-  const { runtime } = inventory;
+function createStatusSyncer(runtime: DispatchRuntime) {
   let lastStatusText: string | undefined;
   const sync = (): void => {
     const ui = runtime.gate.ctx?.ui;
     if (ui === undefined) return;
-    const next = statusText(inventory);
+    const next = statusText(runtime);
     if (next === lastStatusText) return;
     lastStatusText = next;
     try { ui.setStatus(STATUS_KEY, next); } catch { /* stale ctx mid switch */ }
@@ -74,8 +71,20 @@ function createStatusSyncer(inventory: TaskInventory) {
   };
 }
 
-function createOverlayOpener(inventory: TaskInventory) {
-  const { runtime } = inventory;
+function defaultNotifyRenderer(message: { content?: unknown }, options: { expanded: boolean }, theme: Theme): Component {
+  const raw = typeof message.content === "string" ? message.content : textOf(message.content);
+  const rows = stripSystemFraming(raw).replace(/\r\n/g, "\n").split("\n").map(sanitizeDispatchLine).filter((l) => l.trim().length > 0);
+  const shown = options.expanded ? rows : rows.slice(0, 4);
+  const out = shown.map((line) => {
+    const report = receipt(line);
+    const style = report === undefined ? { tone: "muted", glyph: "·" } as const : statusStyle(outcome(report.item));
+    return `${theme.fg(style.tone, style.glyph)} ${theme.fg("customMessageText", line)}`;
+  });
+  if (rows.length > shown.length) out.push(theme.fg("muted", `… +${rows.length - shown.length} lines`));
+  return new Text(out.join("\n"), 1, 0);
+}
+
+function createOverlayOpener(runtime: DispatchRuntime) {
   let closeOverlay: (() => void) | undefined;
   const open = async (ctx: ExtensionContext, initial: TaskPage): Promise<void> => {
     if (ctx.mode !== "tui") {
@@ -89,7 +98,7 @@ function createOverlayOpener(inventory: TaskInventory) {
         const close = () => done(undefined);
         closeOverlay = close;
         const requestRender = () => tui.requestRender();
-        const window = new TaskWindow(theme, inventory, initial, { terminalRows: () => tui.terminal.rows, close, requestRender });
+        const window = new TaskWindow(theme, runtime, initial, { terminalRows: () => tui.terminal.rows, close, requestRender });
         const unsub = runtime.onUiChange(requestRender);
         const unsubExtra = runtime.host.ui?.onExtraChange?.(requestRender);
         // Logs and the peer board can be written by another process without an in-process event.
@@ -112,11 +121,10 @@ function createOverlayOpener(inventory: TaskInventory) {
 
 function registerDispatchCommands(
   pi: ExtensionAPI,
-  inventory: TaskInventory,
+  runtime: DispatchRuntime,
   announceDetach: (ctx: ExtensionContext, count: number) => void,
   openOverlay: (ctx: ExtensionContext, initial: TaskPage) => Promise<void>,
 ): void {
-  const { runtime } = inventory;
   pi.registerCommand?.("bg", {
     description: "Detach running foreground bash or task waits to the background (also Alt+B)",
     handler: async (_args, ctx) => {
@@ -126,14 +134,12 @@ function registerDispatchCommands(
     },
   });
   pi.registerCommand?.("tasks", {
-    description: "Open background tasks, bash jobs, timers, and peer board (or /tasks <id>)",
+    description: "Open the task list, or /tasks <id|@name> for one task",
     handler: async (args, ctx) => {
       const ref = (args ?? "").trim().replace(/^@/, "");
       if (!ref) return openOverlay(ctx, { kind: "items" });
       const live = liveItem(runtime, ref);
       if (live) return openOverlay(ctx, { kind: "detail", id: live.id });
-      const saved = inventory.find(ref);
-      if (saved) return openOverlay(ctx, { kind: "detail", id: saved.id, saved });
       ctx.ui.notify(`Unknown dispatch item ${taskText(ref)}.`, "error");
     },
   });
@@ -143,11 +149,10 @@ function registerDispatchCommands(
   });
 }
 
-export function bindDispatchViews(pi: ExtensionAPI, runtime: DispatchRuntime): DispatchRuntime["openView"] {
-  if (runtime.role !== "root") return undefined;
-  const inventory = new TaskInventory(runtime);
-  const status = createStatusSyncer(inventory);
-  const overlay = createOverlayOpener(inventory);
+export function bindDispatchViews(pi: ExtensionAPI, runtime: DispatchRuntime): void {
+  if (runtime.role !== "root") return;
+  const status = createStatusSyncer(runtime);
+  const overlay = createOverlayOpener(runtime);
   let unsubInput: (() => void) | undefined;
 
   const announceDetach = (ctx: ExtensionContext, count: number): void => {
@@ -155,13 +160,9 @@ export function bindDispatchViews(pi: ExtensionAPI, runtime: DispatchRuntime): D
     status.sync();
   };
 
-  const refreshBranch = (ctx: ExtensionContext) => {
-    inventory.restore(ctx);
-    status.sync();
-  };
-  pi.on("session_tree", (_event, ctx) => refreshBranch(ctx));
+  pi.on("session_tree", () => status.sync());
   pi.on("session_start", (_event, ctx) => {
-    refreshBranch(ctx);
+    status.sync();
     unsubInput?.();
     unsubInput = undefined;
     if (ctx.mode === "tui" && typeof ctx.ui?.onTerminalInput === "function") {
@@ -179,11 +180,6 @@ export function bindDispatchViews(pi: ExtensionAPI, runtime: DispatchRuntime): D
     unsubInput = undefined;
     status.dispose();
   });
-  pi.registerMessageRenderer?.(DISPATCH_NOTIFY_TYPE, runtime.host.ui?.notifyRenderer ??
-    ((message, options, theme) => taskNotice(theme, message, options.expanded, runtime)));
-  registerDispatchCommands(pi, inventory, announceDetach, overlay.open);
-  return page => {
-    const ctx = runtime.gate.ctx;
-    if (ctx) void overlay.open(ctx, page).catch((error: unknown) => ctx.ui.notify(taskText(String(error)), "error"));
-  };
+  pi.registerMessageRenderer?.(DISPATCH_NOTIFY_TYPE, runtime.host.ui?.notifyRenderer ?? defaultNotifyRenderer);
+  registerDispatchCommands(pi, runtime, announceDetach, overlay.open);
 }

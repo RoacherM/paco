@@ -214,7 +214,7 @@ test("tool blocks put a marker before the call and indent results under it", () 
   // Running: the rotating x in the marker column, `+` or `×`.
   assert.match(running, /^   [+×] npm test +[▏·]···$/);
   const done = plain(framed.renderCall(args, theme, renderContext({ args, durationMs: 1500 })).render(80)[0]);
-  assert.equal(done, `${"   $ npm test".padEnd(76)}██▏·`);
+  assert.equal(done, `${"   › npm test".padEnd(76)}██▏·`);
   const result = framed.renderResult({ content: [{ type: "text", text: "ok" }] }, { expanded: false, isPartial: false }, theme, renderContext({ args }));
   assert.deepEqual(result.render(80), [], "success takes no row");
   const failed = framed.renderResult({ content: [{ type: "text", text: "boom\n\nCommand exited with code 1" }] }, { expanded: false, isPartial: false }, theme, renderContext({ args, isError: true }));

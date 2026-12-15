@@ -467,7 +467,12 @@ test("call row: the query, then range or date span, result count, a failed sourc
   const state = {};
   const details = { kind: "search", query: "q", range: { after: "2026-09-15" }, sort: "relevance", today: "2026-10-22 15:40 X", runs: [{ id: "deepseek", ms: 300, hits: 6 }, { id: "exa", ms: 200, error: "401 invalid API key" }], hits: [{ url: "https://a.com", title: "A", sources: ["deepseek"], date: "2026-10-20", ago: "2 days ago" }], outOfRange: 2 };
   webRenderers.web_search.renderResult({ content: [], details }, { expanded: false, isPartial: false }, theme, context(state));
-  const row = strip(webRenderers.web_search.renderCall({ query: "deepseek search api" }, theme, context(state, { durationMs: 500 })).render(120)[0]);
+  const rawRow = webRenderers.web_search.renderCall({ query: "deepseek search api" }, theme, context(state, { durationMs: 500 })).render(120)[0];
+  assert.ok(rawRow.startsWith(theme.fg("toolTitle", "search")), "the verb uses the title tone");
+  assert.ok(rawRow.includes(theme.fg("toolOutput", '"deepseek search api"')), "the query stays in the tool-output tone");
+  const fetchRow = webRenderers.web_fetch.renderCall({ url: "https://example.com/a" }, theme, context({})).render(120)[0];
+  assert.ok(fetchRow.startsWith(theme.fg("toolTitle", "fetch")), "fetch also separates its verb");
+  const row = strip(rawRow);
   // The tail is never cut; the query gives way to it within the column.
   assert.match(row, /^search "deepseek search api" · after 2026-09-15 · 1 result · 2 out of range · exa ✗ +[█▏▎▍▌▋▊▉·]{4}$/);
   const expanded = webRenderers.web_search.renderResult({ content: [], details }, { expanded: true, isPartial: false }, theme, context({})).render(120).map(strip);

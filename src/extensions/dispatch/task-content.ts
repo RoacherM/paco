@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
+import { highlightBashCommand } from "./bash-highlight.js";
 import type { BoardMessage } from "./protocol.js";
 import { resolvePrefix } from "./registry.js";
 import { singleLine } from "./result.js";
 import type { DispatchRuntime } from "./runtime.js";
-import { archived, sanitizeDispatchLine, statusLabel, taskName, taskSummary, taskText, type TaskRecord } from "./task-state.js";
+import { sanitizeDispatchLine, statusLabel, taskName, taskSummary, taskText, type TaskRecord } from "./task-state.js";
 import type { JobSnapshot } from "./worker-host.js";
 
 const RESULT_PREVIEW_CHARS = 500;
@@ -43,7 +44,12 @@ function assistantPartLines(theme: Theme, part: SessionPart): string[] {
     const excerpt = sanitizeDispatchLine(singleLine(part.thinking, ARGS_PREVIEW_CHARS));
     return [`${theme.fg("accent", "∴")} ${theme.fg("dim", excerpt)}`];
   }
-  if (part.type === "toolCall") return [`${theme.fg("accent", "◆")} ${theme.fg("toolOutput", sanitizeDispatchLine(part.name ?? "tool"))} ${theme.fg("muted", previewArgs(part.arguments))}`];
+  if (part.type === "toolCall") {
+    const name = sanitizeDispatchLine(part.name ?? "tool");
+    const args = previewArgs(part.arguments);
+    const painted = part.name === "bash" ? highlightBashCommand(args, theme) : theme.fg("toolOutput", args);
+    return [`${theme.fg("accent", "◆")} ${theme.fg("toolTitle", name)} ${painted}`];
+  }
   return [];
 }
 
@@ -96,6 +102,13 @@ function jobDetail(theme: Theme, job: JobSnapshot) {
   return { title, active: job.status === "running" || job.status === "queued", subtitle: statusLabel(theme, job), lines: [...head, ...conversationLines(theme, job.sessionPath), ...tail] };
 }
 
+/** This session's live dispatch items, newest first, with a pooled subagent's snapshot when one exists. */
+export function sessionTasks(runtime: DispatchRuntime): TaskRecord[] {
+  const jobs = new Map((runtime.pool?.list() ?? []).map(job => [job.id, job]));
+  const items = runtime.registry.listForSession(runtime.gate.sessionId()).map(item => jobs.get(item.id) ?? item);
+  return items.reverse() as TaskRecord[];
+}
+
 export function liveItem(runtime: DispatchRuntime, ref: string) {
   if (!ref) return undefined;
   // Reusing a name after a job settles is valid. Resolve it within this session first.
@@ -123,17 +136,6 @@ export function itemDetailView(theme: Theme, runtime: DispatchRuntime, ref: stri
     lines.push("", theme.fg("dim", logPath));
   }
   return { title: resolved.id, active: rep.summary.active, subtitle: statusLabel(theme, rep.summary), lines };
-}
-
-/** Only use the recorded text. Paths in an old transcript are never authority to read files. */
-export function recordedDetail(theme: Theme, item: TaskRecord) {
-  const record = archived(item);
-  return {
-    title: "Saved result",
-    subtitle: record.status === "unavailable" ? theme.fg("muted", record.status) : statusLabel(theme, record),
-    lines: [theme.bold(taskName(item)), taskText(item.id), theme.fg("warning", "Live record unavailable. Showing the saved result."),
-      ...(item.error || item.result || item.currentActivity || "No output saved.").split("\n").map(sanitizeDispatchLine)],
-  };
 }
 
 export function boardLines(theme: Theme, messages: readonly BoardMessage[]): string[] {

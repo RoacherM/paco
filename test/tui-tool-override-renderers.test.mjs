@@ -34,7 +34,7 @@ test("real app: a bash override spread from createBashTool draws the command and
   // measured: a 0.3s command read `+` in 3 of 4 runs after `wait 300`, and this test failed on CI the
   // first time it ran there. Waiting for the settled glyph was 4/4 in the same runs and cost nothing:
   // it returns as soon as the marker settles.
-  const steps = [["waitReady"], ["type", "go"], ["key", "enter"], ["waitFor", { regex: "OVERRIDE-DONE[\\s\\S]*Worked for" }, { screen: true }], ["waitFor", { regex: "├─\\$ printf" }, { screen: true }], ["screen", "done"], ["detach"]];
+  const steps = [["waitReady"], ["type", "go"], ["key", "enter"], ["waitFor", { regex: "OVERRIDE-DONE[\\s\\S]*Worked for" }, { screen: true }], ["waitFor", { regex: "├─› printf" }, { screen: true }], ["screen", "done"], ["detach"]];
   const result = spawnSync(process.execPath, [harness], {
     cwd: root,
     env: { PATH: process.env.PATH, HOME: home, PACO_HOME: join(home, ".paco"), PACO_OFFLINE: "1", PACO_TUI_HARNESS: JSON.stringify({ steps }) },
@@ -46,7 +46,7 @@ test("real app: a bash override spread from createBashTool draws the command and
   const shown = screen.join("\n");
   const callRow = screen.find((row) => row.includes("override ran"));
   assert.ok(callRow !== undefined, shown);
-  assert.match(callRow, /├─\$ printf '%s-%s\\n' override ran +[▏▎▍▌▋▊▉█·]{4}$/, "Paco's bash call row: `$`, the command, the bar");
+  assert.match(callRow, /├─› printf '%s-%s\\n' override ran +[▏▎▍▌▋▊▉█·]{4}$/, "Paco's bash call row: `›`, the command, the bar");
   assert.doesNotMatch(shown, /override-ran/, "a successful collapsed result takes no row");
   assert.doesNotMatch(shown, /◆ bash|Ctrl\+O to expand/, "not the generic fallback");
 });
@@ -73,14 +73,14 @@ function runBash(definition, args = { command: "make all", elevated: true, reaso
 
 test("an override with no renderers (extra parameters included) gets Paco's bash renderers", () => {
   const { renderCall: _c, renderResult: _r, ...bare } = { ...createBashTool("/w"), execute: async () => ({ content: [] }) };
-  assert.deepEqual(runBash(bare), [` ├─$ make all${" ".repeat(80 - 13 - 4)}██▏·`]);
+  assert.deepEqual(runBash(bare), [` ├─› make all${" ".repeat(80 - 13 - 4)}██▏·`]);
 });
 
 test("an override with its own renderCall keeps it", () => {
   const own = { ...createBashTool("/w"), renderCall: () => ({ render: () => ["OWN CALL ROW"], invalidate() {} }) };
   const rows = runBash(own);
   assert.ok(rows.some((row) => row.includes("OWN CALL ROW")), rows.join("\n"));
-  assert.ok(!rows.some((row) => row.includes("$ make all")));
+  assert.ok(!rows.some((row) => row.includes("› make all")));
 });
 
 test("an override with only its own renderResult keeps the definition's renderers too", () => {

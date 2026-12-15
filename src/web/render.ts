@@ -61,7 +61,7 @@ function quote(text: string): string {
 const searchRenderers: ToolRenderers = {
   renderCall(args: { query?: string; sources?: string[] }, theme, context) {
     const sources = Array.isArray(args.sources) && args.sources.length > 0 ? ` ${theme.fg("dim", `(${args.sources.join(", ")})`)}` : "";
-    return new CallLine("◆", theme, `${theme.fg("toolOutput", "search")} ${theme.fg("toolOutput", quote(args.query ?? ""))}${sources}`, context);
+    return new CallLine("◆", theme, `${theme.fg("toolTitle", "search")} ${theme.fg("toolOutput", quote(args.query ?? ""))}${sources}`, context);
   },
   renderResult(result: AgentToolResult<unknown>, options: ToolRenderResultOptions, theme: Theme, context: ToolRenderContext): Component {
     const details = result.details as SearchDetails | undefined;
@@ -77,7 +77,7 @@ const searchRenderers: ToolRenderers = {
 
 const fetchRenderers: ToolRenderers = {
   renderCall(args: { url?: string }, theme, context) {
-    return new CallLine("◆", theme, `${theme.fg("toolOutput", "fetch")} ${theme.fg("toolOutput", shortUrl(args.url ?? ""))}`, context);
+    return new CallLine("◆", theme, `${theme.fg("toolTitle", "fetch")} ${theme.fg("toolOutput", shortUrl(args.url ?? ""))}`, context);
   },
   renderResult(result: AgentToolResult<unknown>, options: ToolRenderResultOptions, theme: Theme, context: ToolRenderContext): Component {
     const details = result.details as FetchDetails | undefined;

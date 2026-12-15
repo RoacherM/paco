@@ -28,7 +28,7 @@ type Section = (typeof SECTIONS)[number];
 // The transcript's glyphs: a step looks like what it is in the chat.
 const KIND_GLYPH: Record<string, string> = { model: GLYPHS.model, tool: GLYPHS.tool, user: GLYPHS.user, event: GLYPHS.event, unknown: "?" };
 
-/** A step's icon: the rotating x while it runs, a `×` once it failed, else its kind (`$` for bash). */
+/** A step's icon: the rotating x while it runs, a `×` once it failed, else its kind (`›` for bash). */
 function stepGlyph(step: TraceStep, now: number): string {
   if (step.status === "running") return spinFrame(now);
   if (step.status === "error" || step.status === "aborted") return "×";
@@ -376,7 +376,7 @@ export class TracePage {
   private listRow(step: TraceStep, index: number, selected: boolean, width: number): string {
     const th = this.options.theme;
     const durationMs = this.durationOf(step);
-    const marker = selected ? "›" : " ";
+    const marker = selected ? "▸" : " ";
     const seq = String(index + 1).padStart(3);
     const duration = pad(formatDuration(durationMs), 7);
     const glyph = stepGlyph(step, Date.now());
@@ -386,9 +386,14 @@ export class TracePage {
     const type = pad(step.object, typeWidth);
     const status = step.status === "completed" || step.status === "pending" ? "" : ` ${step.status}`;
     const note = step.note === undefined ? "" : ` ${step.note}`;
-    const body = pad(`${marker}${seq} ${duration} ${th.fg(iconTone, glyph)} ${type} ${step.title}${note}${status}`, width);
     const tone: Tone = step.status === "error" || step.status === "aborted" ? "error" : step.status === "running" ? "accent" : step.status === "length" || step.status === "deferred" ? "warning" : step.kind === "event" || step.kind === "user" ? "dim" : "text";
-    return selected ? th.style(body, { bg: "selectedBg", bold: true }) : th.fg(tone, body);
+    // The object column names the tool or kind; its title keeps the row's tone. Separate colours
+    // tell a tool name (`bash`, `read`) from the command or path it ran.
+    const body = pad(
+      `${th.fg(tone, `${marker}${seq} ${duration} `)}${th.fg(iconTone, glyph)} ${th.fg(tone === "dim" ? "dim" : "muted", type)} ${th.fg(tone, `${step.title}${note}${status}`)}`,
+      width,
+    );
+    return selected ? th.style(body, { bg: "selectedBg", bold: true }) : body;
   }
 
   private listLines(width: number, height: number, summary: TraceSummary): string[] {
@@ -594,7 +599,7 @@ export class TracePage {
         }
         const stepNumber = topStart + index;
         const selected = stepNumber === this.cursor;
-        const pointer = selected ? (this.detailOpen ? "▸" : "›") : " ";
+        const pointer = selected ? "▸" : " ";
         const label = pad(`${pointer}${String(stepNumber + 1).padStart(3)} `, labelWidth);
         rows.push(` ${th.fg(selected ? "accent" : "dim", label)}${this.stepBar(step, map.columnOf, geo, selected)}`);
       }

@@ -8,6 +8,7 @@ import { sanitizeTerminalLine, sanitizeTerminalText } from "../../terminal-sanit
 import type { InspectTarget } from "../buffer/inspector.js";
 import { formatDuration } from "../chrome.js";
 import { displayNow } from "../clock.js";
+import type { GLYPHS } from "../glyphs.js";
 import { DEFAULT_MEASURE } from "../measure.js";
 import { piTui } from "../pi-tui.js";
 import type { ToolRenderContext } from "./types.js";
@@ -160,9 +161,9 @@ export function fitCallRow({ body, tail, bar, fallbackTime = "" }: CallRowParts,
   return left + " ".repeat(Math.max(1, start - piTui.visibleWidth(left))) + bar;
 }
 
-/** The marker a call line puts in the marker column once it settles: `$` for shell commands, `◆` for
+/** The marker a call line puts in the marker column once it settles: `›` for shell commands, `◆` for
  * the rest. tools/block.ts draws the rotating x until then (src/tui/glyphs.ts). */
-export type CallMarker = "$" | "◆";
+export type CallMarker = typeof GLYPHS.shell | typeof GLYPHS.tool;
 
 /**
  * A built-in tool's one-row call line: the body
@@ -173,10 +174,6 @@ export type CallMarker = "$" | "◆";
  * result then needs no row of its own ("成功不占行").
  */
 export class CallLine implements Component {
-  /** Set by a renderer whose call row opens a view (a task's live progress): a click on the row
-   * then opens the inspector instead of toggling the block. Read at click time. */
-  inspect: (() => InspectTarget | { title: string; open(): void } | undefined) | undefined;
-
   constructor(
     readonly marker: CallMarker,
     protected readonly theme: Theme,
@@ -215,10 +212,6 @@ export class CallLine implements Component {
   }
 
   invalidate(): void {}
-
-  inspectTargetAt(row: number) {
-    return row === 0 ? this.inspect?.() : undefined;
-  }
 
   render(width: number): string[] {
     const ms = this.elapsed();

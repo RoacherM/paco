@@ -149,18 +149,18 @@ test("every rendered line fits widths 40, 80, and 120 including CJK paths", () =
   assertWidths(writeResExpanded);
 });
 
-test("bash: call line shows the first line in the tool-output tone, then a dim `· +N lines` tail", () => {
+test("bash: call line shows the first line in the shell-command tone, then a dim `· +N lines` tail", () => {
   const component = bashRenderers.renderCall(
     { command: "npm test -- --watch\necho second line\nexit 0" },
     theme,
     {},
   );
-  assert.equal(component.marker, "$", "shell calls keep their own marker");
+  assert.equal(component.marker, "›", "shell calls keep their own marker");
   const lines = component.render(120);
   assert.equal(lines.length, 1);
   assert.equal(strip(lines[0]), "npm test -- --watch · +2 lines");
   assert.ok(!lines[0].includes("second line"));
-  assert.ok(lines[0].startsWith(fg("toolOutput")));
+  assert.ok(lines[0].startsWith(fg("customMessageLabel")));
   assert.ok(lines[0].includes(`${fg("dim")}+2 lines`));
 });
 
@@ -301,7 +301,7 @@ test("edit: call line shows verb and cwd-relative path", () => {
   );
   const lines = component.render(80);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /edit src\/deep\/module\.ts/);
+  assert.match(strip(lines[0]), /edit src\/deep\/module\.ts/);
 });
 
 test("edit: collapsed result shows summary +N −M without +/- symbol columns", () => {
@@ -391,7 +391,7 @@ test("write: call line shows verb and cwd-relative path", () => {
   );
   const lines = component.render(80);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /write config\/app\.json/);
+  assert.match(strip(lines[0]), /write config\/app\.json/);
 });
 
 test("write: new file collapsed shows line count, expanded shows first 10 lines", () => {

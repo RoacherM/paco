@@ -356,14 +356,14 @@ test("inspector overlay: every row fits at 40/80/120 columns, wrapped or not, in
 
 test("inspector overlay: header, position footer, scrollbar, mouse wheel and the close button", () => {
   let closed = 0;
-  const overlay = new BlockInspectorOverlay(theme, { title: "$ npm test", subtitle: "100 lines · exit 0", lines: numbered(100), firstLineNumber: 1, text: "" }, {
+  const overlay = new BlockInspectorOverlay(theme, { title: "› npm test", subtitle: "100 lines · exit 0", lines: numbered(100), firstLineNumber: 1, text: "" }, {
     close: () => { closed += 1; },
     copy: async () => {},
     requestRender() {},
     terminalRows: () => 20,
   });
   let frame = overlay.render(80).map(plain);
-  assert.match(frame[0], /^╭─ \$ npm test \(100 lines · exit 0\) ─+ Esc close \[×\]─╮$/);
+  assert.match(frame[0], /^╭─ › npm test \(100 lines · exit 0\) ─+ Esc close \[×\]─╮$/);
   assert.match(frame.at(-1), /NORMAL · L1–14\/100 \(0%\)/);
   assert.ok(frame.slice(1, -1).some((row) => row.endsWith("┃")), "a scrollbar thumb");
   const event = (type, extra) => ({ type, button: "none", x: 10, y: 5, screenX: 10, screenY: 5, width: 80, height: frame.length, shift: false, alt: false, ctrl: false, ...extra });

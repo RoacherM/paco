@@ -6,6 +6,7 @@
 import { keyText, type Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 
+import { highlightBashCommand } from "../extensions/dispatch/bash-highlight.js";
 import type { InspectTarget } from "./buffer/inspector.js";
 import type { CommandHost } from "./command-host.js";
 import { displayNow, drawAt } from "./clock.js";
@@ -17,7 +18,7 @@ import { type ClockGated, lastTextRow, type SpineMember } from "./spine.js";
 import { durationBar, failureRow, fitCallRow, formatToolDuration, RUNNING_SLICE_ROWS, shortenCommand, truncateOutputLines } from "./tools/common.js";
 
 // Matches tools/block.ts: a rail column, then 2 columns of padding before the marker (the rotating x
-// while it runs, then `$` or `!!`); output lines sit two columns further in, under the marker's text.
+// while it runs, then `›` or `!!`); output lines sit two columns further in, under the marker's text.
 const CALL_PREFIX = 3;
 const RESULT_PREFIX = CALL_PREFIX + 2;
 
@@ -124,7 +125,7 @@ export class UserBashBlock implements Component, SpineMember, ClockGated {
     return drawAt(this.shownAt, () => this.draw(width, running));
   }
 
-  /** `$` (`!!` for a `!!cmd`), the rotating x until then (glyphs.ts). */
+  /** `›` (`!!` for a `!!cmd`), the rotating x until then (glyphs.ts). */
   private marker(running: boolean): string {
     if (running) this.shownRunning = true;
     return paintMarker(this.theme, {
@@ -147,7 +148,7 @@ export class UserBashBlock implements Component, SpineMember, ClockGated {
     const bar = ms === undefined ? "" : durationBar(this.theme, ms);
     const fallback = this.status === "done" && ms !== undefined ? `  ${this.theme.fg("dim", formatToolDuration(ms))}` : "";
     const callPrefix = `${" ".repeat(CALL_PREFIX)}${marker} `;
-    const body = fitCallRow({ body: this.theme.fg("toolOutput", text), tail: extra, bar, fallbackTime: fallback }, Math.max(1, width - piTui.visibleWidth(callPrefix)), this.theme.fg("dim", "…"));
+    const body = fitCallRow({ body: highlightBashCommand(text, this.theme), tail: extra, bar, fallbackTime: fallback }, Math.max(1, width - piTui.visibleWidth(callPrefix)), this.theme.fg("dim", "…"));
     const callLine = callPrefix + body;
 
     const lines = this.lines();
@@ -179,7 +180,7 @@ export class UserBashBlock implements Component, SpineMember, ClockGated {
     if (truncateBashOutput(lines).length === lines.length) return undefined;
     const exit = this.status === "cancelled" ? "cancelled" : this.exitCode === undefined ? "failed" : `exit ${this.exitCode}`;
     this.onInspect({
-      title: `${this.excludeFromContext ? "!!" : "$"} ${this.command}`,
+      title: `${this.excludeFromContext ? "!!" : GLYPHS.shell} ${this.command}`,
       subtitle: `${lines.length} lines · ${exit}`,
       lines: lines.map((line) => this.theme.fg("toolOutput", line)),
       firstLineNumber: 1,

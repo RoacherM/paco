@@ -6,7 +6,9 @@ import type { AgentToolResult, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 
 import { sanitizeTerminalLine, sanitizeTerminalText } from "../../terminal-sanitize.js";
+import { highlightBashCommand } from "../../extensions/dispatch/bash-highlight.js";
 import type { InspectTarget } from "../buffer/inspector.js";
+import { GLYPHS } from "../glyphs.js";
 import { CallLine, failureRow, isErrorResult, LinesComponent, RUNNING_SLICE_ROWS, setCallSummary, shortenCommand, textContent, truncateOutputLines } from "./common.js";
 import type { ToolRenderContext, ToolRenderers } from "./types.js";
 
@@ -51,7 +53,7 @@ function callPath(args: any, context?: ToolRenderContext): string {
 
 function callLine(verb: string, args: any, theme: Theme, context: ToolRenderContext, extra = ""): CallLine {
   const relPath = callPath(args, context);
-  const body = theme.fg("toolOutput", relPath ? `${verb} ${relPath}` : verb);
+  const body = `${theme.fg("toolTitle", verb)}${relPath ? ` ${theme.fg("toolOutput", relPath)}` : ""}`;
   return new CallLine("◆", theme, body, context, extra);
 }
 
@@ -334,7 +336,7 @@ export const bashRenderers: ToolRenderers = {
     const fullCommand = typeof args?.command === "string" ? args.command : "";
     const { text, extraLines } = shortenCommand(fullCommand, context.cwd);
     const extra = extraLines > 0 ? theme.fg("dim", `+${extraLines} lines`) : "";
-    return new CallLine("$", theme, theme.fg("toolOutput", text), context, extra);
+    return new CallLine(GLYPHS.shell, theme, highlightBashCommand(text, theme), context, extra);
   },
   renderResult(result, options, theme, context) {
     const { failure, exitLabel, lines } = parseBashOutput(textContent(result), isErrorResult(result, context));
@@ -355,7 +357,7 @@ export const bashRenderers: ToolRenderers = {
     // truncateOutputLines's ellipsis row (index 2) opens every line of the output.
     const command = typeof context.args?.command === "string" ? context.args.command : "";
     const target: InspectTarget = {
-      title: `$ ${command.split("\n")[0] ?? ""}`,
+      title: `${GLYPHS.shell} ${command.split("\n")[0] ?? ""}`,
       subtitle: `${lines.length} lines · ${exitLabel}`,
       lines: painted,
       firstLineNumber: 1,

@@ -1,5 +1,5 @@
 // Folded text can be read in full and edited (paste chips, collapsed user messages), and a subagent
-// job's progress can be opened from the transcript, `/tasks` and the footer. Component level here;
+// job's progress can be opened from `/tasks` and the footer. Component level here,
 // the end-to-end gestures are in tui-fold-view-app.test.mjs.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,8 +17,6 @@ import { ChipEditor } from "../dist/tui/paste-chips.js";
 import { pastePreview } from "../dist/tui/paste-preview.js";
 import { piTui } from "../dist/tui/pi-tui.js";
 import { createPacoTheme } from "../dist/tui/theme.js";
-import { CallLine } from "../dist/tui/tools/common.js";
-import { toolBlock } from "../dist/tui/tools/block.js";
 
 initTheme("dark");
 const theme = createPacoTheme("dark");
@@ -212,25 +210,6 @@ test("a collapsed user message says how many lines are hidden, and a click on th
 
 // ── task rows and the footer ──────────────────────────────────────────────────
 
-test("a call row with an inspect hook opens its page on a click; a plain call row does not", () => {
-  const opened = [];
-  const context = { state: {}, isPartial: false, executionStarted: true, isError: false, expanded: false, durationMs: 5 };
-  const framed = toolBlock("task", {
-    renderCall: (_args, th, ctx) => {
-      const line = new CallLine("◆", th, "task demo", ctx);
-      line.inspect = () => ({ title: "task 1", lines: ["x"], text: "x" });
-      return line;
-    },
-  }, (target) => opened.push(target));
-  const row = framed.renderCall({}, theme, context);
-  row.render(80);
-  assert.equal(row.handleMouse(click(6, 0))?.handled, true);
-  assert.equal(opened[0]?.title, "task 1");
-
-  const plainRow = toolBlock("other", { renderCall: (_args, th, ctx) => new CallLine("◆", th, "other", ctx) }, (target) => opened.push(target));
-  assert.equal(plainRow.renderCall({}, theme, context).handleMouse(click(6, 0)), undefined);
-});
-
 test("a click on the footer's right segment reports the column inside it; the shortcuts side is not clickable", () => {
   const columns = [];
   const bar = shortcutsBar(theme, () => ({ shortcuts: [{ key: "Esc", label: "stop" }], right: "◐ 1 task" }), (column) => columns.push(column));
@@ -292,24 +271,6 @@ test("/tasks keeps one overlay: opening it again replaces it, and a session swit
   assert.equal(overlays.filter((overlay) => !overlay.hidden).length, 1, "the second open replaced the first");
   await fire("session_shutdown", { type: "session_shutdown", reason: "new" }, ctx);
   assert.equal(overlays.filter((overlay) => !overlay.hidden).length, 0, "a session switch closes it");
-});
-
-test("a foreground task names its job in its first update, so its row opens the page while queued", async (t) => {
-  const { tools, ctx } = bindTaskExtension(t);
-  const task = tools.get("task");
-  const context = { state: {}, isPartial: true, executionStarted: true, isError: false, expanded: false };
-  const row = task.renderCall({ task: "foreground work" }, theme, context);
-  const abort = new AbortController();
-  let firstUpdate;
-  const running = task.execute("call-1", { task: "foreground work" }, abort.signal, (partial) => {
-    firstUpdate ??= partial;
-    task.renderResult(partial, { expanded: false, isPartial: true }, theme, context);
-  }, ctx);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(firstUpdate, "an update arrived before any progress line");
-  assert.match(row.inspectTargetAt(0)?.title ?? "", /^task [0-9a-f]{8}$/);
-  abort.abort();
-  await running;
 });
 
 // Found while recording the 0.2.2 showcase: a job page opened from the list and refreshed before

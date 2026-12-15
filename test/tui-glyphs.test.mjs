@@ -15,7 +15,7 @@ const theme = createPacoTheme("dark");
 const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
 test("the glyph table: one cell each, no emoji, ◇ pairs with ◆", () => {
-  assert.deepEqual(GLYPHS, { user: "❯", model: "◇", shell: "$", tool: "◆", group: "◈", event: "·" });
+  assert.deepEqual(GLYPHS, { user: "❯", model: "◇", shell: "›", tool: "◆", group: "◈", event: "·" });
   for (const glyph of [...Object.values(GLYPHS), "+", "×"]) assert.equal([...glyph].length, 1, glyph);
 });
 
@@ -61,10 +61,10 @@ test("settled tools and groups are green, commands and thinking are purple and e
     assert.ok(call("read", { path: "file" }).includes(palette.fg("success", "◆")));
     assert.ok(group("done").includes(palette.fg("success", "◈")));
     assert.ok(group("error").includes(palette.fg("error", "◈")));
-    assert.ok(call("bash", args).includes(palette.fg("accent", "$")));
+    assert.ok(call("bash", args).includes(palette.fg("accent", "›")));
     assert.ok(call("bash", args, { isError: true }).includes(palette.fg("error", "×")));
     assert.equal(paintMarker(palette, { state: "done", glyph: GLYPHS.model }), palette.fg("accent", "◇"));
-    for (const [excludeFromContext, glyph] of [[false, "$"], [true, "!!"]]) {
+    for (const [excludeFromContext, glyph] of [[false, "›"], [true, "!!"]]) {
       const block = UserBashBlock.fromMessage(palette, { ...args, exitCode: 0, output: "", cancelled: false, excludeFromContext });
       assert.ok(block.render(66)[0].includes(palette.fg("accent", glyph)));
     }

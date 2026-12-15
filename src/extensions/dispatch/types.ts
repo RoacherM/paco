@@ -101,7 +101,6 @@ export interface DispatchExtraItem {
 }
 
 export interface DispatchUiAdapter {
-  copy?: (text: string) => Promise<void>;
   status?: (items: readonly import("./task-state.js").TaskState[], boardSeq: number) => string | undefined;
   /** Host renderers for dispatch tools (Paco passes its transcript components); Pi's defaults
    * apply to any tool not listed. */

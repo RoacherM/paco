@@ -71,7 +71,7 @@ test("bars line up: short and long calls put theirs at the same column, at every
 });
 
 test("a long command stops at the terminal's edge, its tail (· +N lines) never cut", () => {
-  const line = new CallLine("$", theme, "x".repeat(400), context({ durationMs: 2100 }), theme.fg("dim", "+3 lines"));
+  const line = new CallLine("›", theme, "x".repeat(400), context({ durationMs: 2100 }), theme.fg("dim", "+3 lines"));
   for (const width of [80, 230, 300]) {
     const [row] = line.render(width);
     assert.match(strip(row), /x… · \+3 lines +██▍·$/, `width ${width}`);
@@ -90,7 +90,7 @@ test("whatever sits at the right edge -- bar or number -- ends on the row's last
 });
 
 test("too narrow for a column: the time stays a number after the body", () => {
-  const line = new CallLine("$", theme, "npm test", context({ durationMs: 1500 }));
+  const line = new CallLine("›", theme, "npm test", context({ durationMs: 1500 }));
   assert.equal(strip(line.render(14)[0]), "npm test  1.5s");
 });
 
@@ -99,19 +99,19 @@ test("running: the bar is the time so far; expanded shows only the number; a fai
   t.mock.method(Date, "now", () => now);
   const state = {};
   // Pi builds the call component when the tool starts (markExecutionStarted): the clock starts there.
-  new CallLine("$", theme, "sleep 9", context({ isPartial: true, state }));
+  new CallLine("›", theme, "sleep 9", context({ isPartial: true, state }));
   now += 2_000;
-  const running = new CallLine("$", theme, "sleep 9", context({ isPartial: true, state }));
+  const running = new CallLine("›", theme, "sleep 9", context({ isPartial: true, state }));
   assert.match(strip(running.render(80)[0]), /sleep 9 +██▎·$/, "2s");
-  const notStarted = new CallLine("$", theme, "sleep 9", context({ isPartial: true, executionStarted: false }));
+  const notStarted = new CallLine("›", theme, "sleep 9", context({ isPartial: true, executionStarted: false }));
   assert.equal(strip(notStarted.render(80)[0]), "sleep 9");
-  const expanded = new CallLine("$", theme, "make", context({ durationMs: 1500, expanded: true }));
+  const expanded = new CallLine("›", theme, "make", context({ durationMs: 1500, expanded: true }));
   assert.match(strip(expanded.render(120)[0]), /make +1\.5s$/);
   assert.doesNotMatch(strip(expanded.render(120)[0]), /[▏▎▍▌▋▊▉█·]/, "no bar beside the number");
   assert.equal(piTui.visibleWidth(expanded.render(120)[0]), 120, "the number ends at the right edge");
-  const runningOpen = new CallLine("$", theme, "sleep 9", context({ isPartial: true, expanded: true, state }));
+  const runningOpen = new CallLine("›", theme, "sleep 9", context({ isPartial: true, expanded: true, state }));
   assert.match(strip(runningOpen.render(80)[0]), /sleep 9 +2\.0s$/, "the number grows while it runs");
-  const failed = new CallLine("$", theme, "false", context({ durationMs: 30, isError: true }));
+  const failed = new CallLine("›", theme, "false", context({ durationMs: 30, isError: true }));
   assert.equal(strip(failed.render(80)[0]), "false");
 });
 

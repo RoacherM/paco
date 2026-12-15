@@ -5,9 +5,11 @@ import test from "node:test";
 
 import { contentLines, formatDuration, safeJson, usageLines } from "../dist/extensions/trace/format.js";
 import { foldTimeline } from "../dist/extensions/trace/fold.js";
+import { TracePage } from "../dist/extensions/trace/page.js";
 import { projectTrace } from "../dist/extensions/trace/project.js";
 import { TraceRecorder } from "../dist/extensions/trace/record.js";
 import { TRACE_VERSION } from "../dist/extensions/trace.js";
+import { createPacoTheme } from "../dist/tui/theme.js";
 
 const ISO = (ms) => new Date(ms).toISOString();
 const message = (id, msg, ms = 1000) => ({ type: "message", id, parentId: null, timestamp: ISO(ms), message: msg });
@@ -47,6 +49,35 @@ function recorder() {
 
 test("the extension reports its own version", () => {
   assert.match(TRACE_VERSION, /^\d+\.\d+\.\d+$/);
+});
+
+test("the step list gives the tool name its own tone, separate from the command", () => {
+  const { r } = recorder();
+  r.agentStart();
+  const branch = [
+    message("u1", { role: "user", content: "check", timestamp: 1000 }),
+    message("a1", assistant([{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "npm test" } }], { stopReason: "toolUse" })),
+    message("t1", toolResult("c1", "bash", { durationMs: 480, timestamp: 6000 })),
+  ];
+  const theme = createPacoTheme("dark");
+  const page = new TracePage({
+    tui: { terminal: { rows: 30, columns: 100 }, requestRender() {} },
+    theme,
+    session: { getLeafId: () => "t1", getBranch: () => branch },
+    recorder: r,
+    cwd: "/w",
+    branch: () => undefined,
+    done() {},
+  });
+  const rows = page.render(100);
+  const row = rows.find((line) => line.includes("npm test"));
+  assert.ok(row?.includes(`${theme.getFgAnsi("muted")}bash`), "the tool name is muted");
+  assert.ok(row?.includes(`${theme.getFgAnsi("text")}npm test`), "the command keeps the row tone");
+  assert.ok(row?.includes(`${theme.getFgAnsi("accent")}›`) || row?.includes(`${theme.getFgAnsi("success")}›`), "the bash step keeps the shell glyph");
+  assert.ok(rows.some((line) => line.includes("▸")), "selection uses ▸ instead of the shell glyph");
+  const userRow = rows.find((line) => line.includes("check"));
+  assert.ok(userRow?.includes(`${theme.getFgAnsi("dim")}user`), "dim rows keep a dim object column");
+  page.dispose();
 });
 
 test("a model response is one step, each tool call is one step, and a result attaches by call id", () => {

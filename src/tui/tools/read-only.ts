@@ -104,9 +104,10 @@ function renderError(
   return createOrUpdateLines(context, [failureRow(theme, first), ...rest.map((line) => theme.fg("error", line))], undefined, [0]);
 }
 
-/** A built-in read-only tool's call line: `◆ <verb> <what>`, all in the tool-output tone. */
+/** A built-in read-only tool's call line: `◆ <verb> <what>`, the verb in the title tone and its
+ * target in the tool-output tone. */
 function callLine(theme: Theme, context: ToolRenderContext, verb: string, what: string): Component {
-  return new CallLine("◆", theme, `${theme.fg("toolOutput", verb)} ${what}`, context);
+  return new CallLine("◆", theme, `${theme.fg("toolTitle", verb)} ${what}`, context);
 }
 
 /** Collapsed and successful: the count goes on the call line and the result takes no row. */

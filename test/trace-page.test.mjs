@@ -88,7 +88,7 @@ test("a slow tool lights a longer run of pixels than a fast one", (t) => {
   // with nothing wrong. Compare the two steps to each other instead.
   const row = (command) => trace.split("\n").find((line) => line.includes(command));
   const millis = (line) => {
-    const match = /(\d+(?:\.\d+)?)(ms|s)\s+\$ bash/.exec(line ?? "");
+    const match = /(\d+(?:\.\d+)?)(ms|s)\s+› bash/.exec(line ?? "");
     return match === null ? Number.NaN : Number(match[1]) * (match[2] === "s" ? 1000 : 1);
   };
   const slow = millis(row("sleep 1.2"));

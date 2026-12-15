@@ -15,7 +15,7 @@ const { matchesKey } = piTui;
 
 /** What a block hands the inspector: the untruncated lines and how to label them. */
 export interface InspectTarget {
-  /** e.g. `read src/app.ts:1-100`, `$ npm test`. */
+  /** e.g. `read src/app.ts:1-100`, `› npm test`. */
   title: string;
   /** e.g. `129 lines · exit 0`. */
   subtitle?: string;

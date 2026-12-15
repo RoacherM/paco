@@ -53,51 +53,42 @@ test("a long paste folds to a chip; its popup opens the full text, and `e` edits
   assert.match(screen(screens, "sent"), /ECHO:第四轮修复已完成/);
 });
 
-test("a split terminal routes real clicks to task groups and failure logs and restores the draft after ×", t => {
+test("the footer Tasks count opens the list; arrows switch tasks, Enter opens detail, Esc goes back and keeps the draft", t => {
   const wait = text => ["waitFor", text, { screen: true, timeoutMs: 20_000 }];
-  const { screens, resume } = runApp(t, "faux-task-window.mjs", [
-    ["waitReady"], ["type", "go"], ["key", "enter"], wait("failed · exit 1"), wait("Tasks 3"),
-    ["type", "KEEP"], ["clickText", "task · 2 tasks"], wait("Parallel tasks"), ["screen", "batch"],
-    ["clickText", "[×]"], ["waitGone", "[×]"], ["clickText", "wait 2 tasks"], wait("Wait results"), ["screen", "wait"],
-    ["key", "esc"], ["waitGone", "[×]"], ["clickText", "status all"], wait("Tasks (3)"),
-    ["type", "/"], ["paste", "failed"], ["key", "enter"], wait("exited with code 1"), ["screen", "log"],
-    ["type", "/"], ["paste", "expected"], wait("/expected"), ["clickText", "[×]"], ["waitGone", "[×]"],
-    ["type", "-FOCUS"], ["screen", "after"], ["clickText", "✗ failed · exit 1"], wait("exited with code 1"), ["screen", "direct"],
-    ["key", "esc"], ["waitGone", "[×]"], ["detach"],
+  const { screens } = runApp(t, "faux-task-window.mjs", [
+    ["waitReady"], ["type", "go"], ["key", "enter"], wait("exited with code 1"), wait("Tasks 3"),
+    ["type", "KEEP"], ["clickText", "Tasks 3"], wait("↑↓ select", { screen: true }), ["screen", "list"],
+    ["type", "j"], ["screen", "switched"],
+    ["key", "enter"], wait("Esc back", { screen: true }), ["screen", "job"],
+    ["key", "esc"], wait("↑↓ select", { screen: true }), ["screen", "back"],
+    ["key", "esc"], ["waitGone", "[×]"], ["screen", "after"],
+    ["detach"],
   ], { columns: 66, rows: 40 });
-  for (const key of ["batch", "wait"]) {
-    assert.match(screen(screens, key), /Tasks \(2\)/);
-    assert.match(screen(screens, key), /▸ ✓ completed.*@config/);
-  }
-  assert.match(screen(screens, "log"), /Esc back \[×\]/);
-  assert.match(screen(screens, "direct"), /Esc close \[×\]/);
-  assert.match(screen(screens, "after"), /❯ KEEP-FOCUS/);
-  const { screens: history } = resume([
-    ["waitReady"], wait("Tasks 3"), ["screen", "start"], ["clickText", "$ printf"], wait("exited with code 1"), ["screen", "command"],
-    ["key", "esc"], ["clickText", "Tasks 3"], wait("Tasks (3)"), ["screen", "list"],
-    ["type", "/config"], ["key", "enter"], wait("Live record unavailable"), ["screen", "saved"], ["detach"],
-  ]);
-  assert.match(screen(history, "start"), /\$ printf.*Log ›/);
-  assert.match(screen(history, "command"), /failed · exit 1.*Esc close/);
-  assert.match(screen(history, "list"), /✓ completed.*@history/);
-  assert.match(screen(history, "saved"), /CONFIG-OK/);
+  assert.match(screen(screens, "list"), /╭─ Tasks/);
+  assert.match(screen(screens, "list"), /✗ failed · exit 1.*expected high/);
+  assert.match(screen(screens, "list"), /✓ completed.*@config/);
+  assert.match(screen(screens, "list"), /1\/3/);
+  assert.match(screen(screens, "switched"), /2\/3/);
+  assert.match(screen(screens, "job"), /@(?:config|history) · ✓ completed/);
+  assert.match(screen(screens, "job"), /Esc back/);
+  assert.match(screen(screens, "back"), /↑↓ select/);
+  assert.match(screen(screens, "back"), /2\/3/);
+  assert.match(screen(screens, "after"), /❯ KEEP/);
 });
 
-test("a running task job opens from its call row and from the footer, and its page updates live", (t) => {
+test("a running task job opens from the footer and updates live in its detail page", (t) => {
   const { screens } = runApp(t, "faux-task-child.mjs", [
     ["waitReady"], ["type", "go"], ["key", "enter"], ["waitFor", { regex: "PARENT-\\d" }],
     ["waitFor", "Tasks 1", { screen: true }],
-    ["clickText", "child job please"], ["waitFor", "CHILD-STEP", { screen: true }], ["screen", "fromRow"],
-    ["key", "esc"], ["waitGone", "Esc close [×]"],
-    ["clickText", "Tasks 1"], ["waitFor", "Tasks (1)", { screen: true }], ["screen", "list"],
-    ["key", "enter"], ["waitFor", "CHILD-FINAL-ANSWER", { screen: true, timeoutMs: 20_000 }],
+    ["clickText", "Tasks 1"], ["waitFor", "↑↓ select", { screen: true }], ["screen", "list"],
+    ["key", "enter"], ["waitFor", "CHILD-STEP", { screen: true }], ["screen", "detail"],
+    ["waitFor", "CHILD-FINAL-ANSWER", { screen: true, timeoutMs: 20_000 }],
     ["waitFor", { regex: "job_[0-9a-f]{8} · ✓ completed" }, { screen: true, timeoutMs: 20_000 }], ["screen", "live"],
-    ["key", "esc"], ["waitFor", "Tasks (1)", { screen: true }], ["screen", "back"], ["detach"],
+    ["key", "esc"], ["waitFor", "↑↓ select", { screen: true }], ["screen", "back"], ["detach"],
   ], { rows: 50 });
-  assert.match(screen(screens, "fromRow"), /job_[0-9a-f]{8} · ◐ running.*Esc close \[×\]/);
-  assert.match(screen(screens, "fromRow"), /◆ bash echo CHILD-STEP/);
   assert.match(screen(screens, "list"), /◐ running.*child job please/);
-  // The same page, left open, picked up the child's answer and its new status.
-  assert.match(screen(screens, "live"), /job_[0-9a-f]{8} · ✓ completed.*Esc back \[×\]/);
+  assert.match(screen(screens, "detail"), /Esc back/);
+  assert.match(screen(screens, "detail"), /◆ bash echo CHILD-STEP/);
+  assert.match(screen(screens, "live"), /job_[0-9a-f]{8} · ✓ completed/);
   assert.match(screen(screens, "back"), /✓ completed.*child job please/);
 });

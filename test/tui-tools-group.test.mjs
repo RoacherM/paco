@@ -237,7 +237,7 @@ test("a mutating tool (bash) in the middle splits the group in two", () => {
   const out = render(transcript);
   assert.doesNotMatch(out, /◈/, "two singletons around a bash call must not merge into a group");
   assert.match(out, /◆ read/);
-  assert.match(out, /\$ echo hi/, "the bash call rendered on its own, between the two reads");
+  assert.match(out, /› echo hi/, "the bash call rendered on its own, between the two reads");
 });
 
 test("assistant text between tool calls splits the group; each side still groups on its own", () => {
@@ -364,7 +364,7 @@ test("clicking a folded group line unfolds it (without expanding output), and a 
   const before = renderLines(transcript);
   const groupLineIndex = before.findIndex((line) => line.includes("◈ Read 2 files"));
   assert.ok(groupLineIndex >= 0);
-  const bashLineIndex = before.findIndex((line) => line.includes("$ echo hi"));
+  const bashLineIndex = before.findIndex((line) => line.includes("› echo hi"));
   assert.ok(bashLineIndex > groupLineIndex);
 
   const groupResult = transcript.root.handleMouse(click(groupLineIndex));
@@ -381,7 +381,7 @@ test("clicking a folded group line unfolds it (without expanding output), and a 
   // Recompute the bash row's position post-unfold and confirm a click still reaches it (proving
   // the wrapper's own mouse dispatch uses post-fold heights, not the pre-fold children heights).
   const afterLines = renderLines(transcript);
-  const newBashIndex = afterLines.findIndex((line) => line.includes("$ echo hi"));
+  const newBashIndex = afterLines.findIndex((line) => line.includes("› echo hi"));
   assert.ok(newBashIndex >= 0);
   const bashResult = transcript.root.handleMouse(click(newBashIndex));
   assert.ok(bashResult?.handled, "a click below an unfolded group must still reach its own target");

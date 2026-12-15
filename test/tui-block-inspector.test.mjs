@@ -85,7 +85,7 @@ const numbered = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}${
 
 const CASES = [
   { tool: "read", args: { path: "/w/src/big.txt" }, text: numbered(30, "readline-").join("\n"), more: "… 22 more lines", hidden: "readline-12", title: "read src/big.txt" },
-  { tool: "bash", args: { command: "seq 1 40" }, text: numbered(40, "bashline-").join("\n"), more: "… +35 lines", hidden: "bashline-20", title: "$ seq 1 40" },
+  { tool: "bash", args: { command: "seq 1 40" }, text: numbered(40, "bashline-").join("\n"), more: "… +35 lines", hidden: "bashline-20", title: "› seq 1 40" },
   { tool: "grep", args: { pattern: "x" }, text: numbered(25, "a.ts:1:grepline-").join("\n"), more: "… 15 more", hidden: "grepline-18", title: "grep /x/" },
 ];
 
@@ -160,7 +160,7 @@ test("Esc closes the overlay; opening another replaces the first; reset() closes
   transcript.root.handleMouse(click(ellipses[1]));
   assert.equal(tui.overlays.length, 2);
   assert.equal(tui.open().length, 1, "only one inspector at a time");
-  assert.match(plain(tui.open()[0].component.render(80)[0]), /\$ b/);
+  assert.match(plain(tui.open()[0].component.render(80)[0]), /› b/);
 
   tui.open()[0].component.handleInput("/");
   tui.open()[0].component.handleInput("\x1b");
@@ -184,7 +184,7 @@ test("a finished !cmd block opens its full output from the `… +N lines` row", 
   assert.equal(block.handleMouse(click(2)), undefined);
   assert.deepEqual(block.handleMouse(click(3)), { handled: true });
   assert.equal(opened.length, 1);
-  assert.equal(opened[0].title, "$ seq 1 20");
+  assert.equal(opened[0].title, "› seq 1 20");
   assert.equal(opened[0].lines.length, 20);
   assert.equal(opened[0].text, numbered(20, "cmd-").join("\n"));
 });
@@ -221,7 +221,7 @@ test("real app: click the bash block's ellipsis, scroll the overlay, Esc back to
   assert.equal(result.status, 0, result.stderr);
   const { screens } = JSON.parse(result.stdout);
   const opened = screens.opened.join("\n");
-  assert.match(opened, /\$ for i in \$\(seq 1 40\); do echo out-\$i; done \(40 lines · exit 0\)/);
+  assert.match(opened, /› for i in \$\(seq 1 40\); do echo out-\$i; done \(40 lines · exit 0\)/);
   assert.match(opened, /NORMAL · L1–/);
   assert.match(screens.end.join("\n"), /L\d+–40\/40 \(100%\)/);
 });

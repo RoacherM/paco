@@ -50,7 +50,7 @@ test("#1-#3 real app: five commands are five rows; Ctrl+O opens only the last; a
     ["key", "ctrl+o"], ["waitGone", "cmd5-out-a"], ["screen", "closed"],
     ["detach"],
   ]);
-  const commands = (screen) => screen.filter((row) => /\$ printf .* cmd\d out-a/.test(row));
+  const commands = (screen) => screen.filter((row) => /› printf .* cmd\d out-a/.test(row));
   assert.equal(commands(screens.settled).length, 5, screens.settled.join("\n"));
   assert.deepEqual(outputRows(screens.settled), [], "#1: no output rows by default");
   assert.deepEqual(outputRows(screens.opened), ["cmd5-out-a", "cmd5-out-b"], "#2: only the last block grew output");
@@ -179,7 +179,7 @@ for (const columns of [40, 80, 120]) {
     // The app insets the transcript like its header: the right edge is the header's (its token count).
     const edge = screens.collapsed[1].length;
     assert.ok(edge > columns - 4 && screens.collapsed[1].endsWith("128K"), JSON.stringify(screens.collapsed[1]));
-    const callRow = (screen, n) => screen.filter((row) => /[├│]─\$ printf/.test(row))[n - 1];
+    const callRow = (screen, n) => screen.filter((row) => /[├│]─› printf/.test(row))[n - 1];
     for (const n of [1, 5]) {
       const row = callRow(screens.collapsed, n);
       assert.match(row, BAR_END, `#12: ${row}`);
@@ -204,7 +204,7 @@ test("#14 the bar follows the right edge from 80 to 120 columns; a long run's fu
   t.handle({ type: "tool_execution_start", toolName: "bash", toolCallId: "b2", args: { command: "npm test" } });
   t.handle({ type: "tool_execution_end", toolName: "bash", toolCallId: "b2", result: { content: [{ type: "text", text: "ok" }] }, isError: false, durationMs: 154_000 });
   for (const width of [80, 120]) {
-    const row = rows(t, width).find((line) => line.includes("$ make"));
+    const row = rows(t, width).find((line) => line.includes("› make"));
     assert.equal(row.search(/[▏▎▍▌▋▊▉█]/), width - 4, `width ${width}: ${row}`);
     assert.equal(row.length, width);
     assert.match(rows(t, width).find((line) => line.includes("npm test")), /npm test +████$/, `width ${width}: 2m34s is a full bar, no number`);

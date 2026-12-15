@@ -6,13 +6,13 @@ import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 import type { InspectTarget } from "../tui/buffer/inspector.js";
-import { writeClipboardText } from "../tui/clipboard.js";
 import { piTui } from "../tui/pi-tui.js";
-import { CallLine } from "../tui/tools/common.js";
+import { CallLine, LinesComponent } from "../tui/tools/common.js";
 import type { ToolRenderers } from "../tui/tools/types.js";
-import { dispatchBashRenderers, renderPacoDispatchResult, taskRenderers } from "./dispatch-paco-calls.js";
+import { renderPacoDispatchResult, taskRenderers } from "./dispatch-paco-calls.js";
 import type { DispatchRuntime } from "./dispatch/runtime.js";
-import { taskNotice } from "./dispatch/task-notices.js";
+import { stripSystemFraming, textOf } from "./dispatch/task-content.js";
+import { receipt } from "./dispatch/task-notices.js";
 import { outcome, sanitizeDispatchLine, statusLabel, statusStyle, taskText, type TaskState } from "./dispatch/task-state.js";
 import type { DispatchExtraItem, DispatchUiAdapter } from "./dispatch/types.js";
 import type { MonitorBridgeSummary, TaskMonitorBridge } from "./task-monitor-bridge.js";
@@ -79,6 +79,19 @@ function footer(items: readonly TaskState[], seq: number, theme: Theme | undefin
   return parts.join("  ");
 }
 
+const pacoNotifyRenderer: NonNullable<DispatchUiAdapter["notifyRenderer"]> = (message, options, theme) => {
+  const raw = typeof message.content === "string" ? message.content : textOf(message.content);
+  const rows = stripSystemFraming(raw).replace(/\r\n/g, "\n").split("\n").map(sanitizeDispatchLine).filter(line => line.trim().length > 0);
+  const shown = options.expanded ? rows : rows.slice(0, 4);
+  const lines = shown.map((line) => {
+    const report = receipt(line);
+    const style = report === undefined ? { tone: "muted", glyph: "·" } as const : statusStyle(outcome(report.item));
+    return `   ${theme.fg(style.tone, style.glyph)} ${theme.fg("toolOutput", line)}`;
+  });
+  if (rows.length > shown.length) lines.push(`   ${theme.fg("muted", `… ${rows.length - shown.length} more`)}`);
+  return new LinesComponent(lines);
+};
+
 function simpleCall(verb: string, detail: (args: Record<string, unknown>) => string): ToolRenderers {
   return {
     renderCall(args, theme, context) {
@@ -94,12 +107,11 @@ export function createPacoUiAdapter(
   bridge: TaskMonitorBridge | undefined,
 ): DispatchUiAdapter {
   const renderers: Record<string, ToolRenderers> = {
-    bash: dispatchBashRenderers(getRuntime),
-    task: taskRenderers("task", getRuntime),
-    task_status: taskRenderers("status", getRuntime),
-    task_wait: taskRenderers("wait", getRuntime),
-    task_cancel: taskRenderers("cancel", getRuntime),
-    task_input: taskRenderers("input", getRuntime),
+    task: taskRenderers("task"),
+    task_status: taskRenderers("status"),
+    task_wait: taskRenderers("wait"),
+    task_cancel: taskRenderers("cancel"),
+    task_input: taskRenderers("input"),
     board_post: simpleCall("board_post", a => `"${taskText(a.text)}"`),
     board_read: simpleCall("board_read", a => a.since !== undefined ? `since #${String(a.since)}` : "latest"),
     board_wait: simpleCall("board_wait", a => `since #${String(a.since ?? 0)}`),
@@ -108,8 +120,7 @@ export function createPacoUiAdapter(
   };
   return {
     toolRenderers: renderers as NonNullable<DispatchUiAdapter["toolRenderers"]>,
-    notifyRenderer: (message, options, theme) => taskNotice(theme, message, options.expanded, getRuntime()),
-    copy: writeClipboardText,
+    notifyRenderer: pacoNotifyRenderer,
     status: (items, seq) => footer([...items, ...(bridge?.listMonitors() ?? [])], seq, getRuntime()?.gate.ctx?.ui.theme),
     ...(bridge === undefined ? {} : monitorUiHooks(bridge)),
   };
