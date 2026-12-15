@@ -70,6 +70,17 @@ test("quotes, substitutions and unclosed input never lose or mis-split text", ()
   assert.deepEqual(roles("A=b cmd"), [["assign", "A=b"], ["command", "cmd"]]);
 });
 
+test("nested substitutions end before the next argument, including when quotes are incomplete", () => {
+  const expanded = '"${name:-"a b"}"';
+  assert.deepEqual(roles(`echo ${expanded} \${dir:-./out} next`), [
+    ["command", "echo"], ["string", expanded], ["variable", "${dir:-./out}"], ["arg", "next"],
+  ]);
+  assert.deepEqual(roles('echo "$(echo "$(pwd)")" end'), [["command", "echo"], ["string", '"$(echo "$(pwd)")"'], ["arg", "end"]]);
+  assert.deepEqual(roles("echo `open string"), [["command", "echo"], ["variable", "`open string"]]);
+  assert.deepEqual(roles("echo 'open string"), [["command", "echo"], ["string", "'open string"]]);
+  assert.deepEqual(roles("echo `a\\`b` next"), [["command", "echo"], ["variable", "`a\\`b`"], ["arg", "next"]]);
+});
+
 test("flags stop at -- and compound flags keep their quoted value", () => {
   assert.deepEqual(roles("grep -- -n file"), [["command", "grep"], ["flag", "--"], ["arg", "-n"], ["arg", "file"]]);
   assert.deepEqual(roles('cmd --foo="bar"'), [["command", "cmd"], ["flag", "--foo="], ["string", '"bar"']]);
@@ -89,6 +100,9 @@ test("redirects, wrappers and loop headers keep their own argument boundaries", 
     ["keyword", "do"], ["command", "echo"], ["variable", "$name"], ["operator", ";"], ["keyword", "done"],
   ]);
   assert.deepEqual(roles('case "$x" in'), [["keyword", "case"], ["string", '"$x"'], ["keyword", "in"]]);
+  assert.deepEqual(roles("true&&command -v git"), [
+    ["command", "true"], ["operator", "&&"], ["command", "command"], ["flag", "-v"], ["command", "git"],
+  ]);
   assert.deepEqual(roles("X= echo `date` foo\\ bar $"), [
     ["assign", "X="], ["command", "echo"], ["variable", "`date`"], ["arg", "foo\\ bar"], ["arg", "$"],
   ]);
