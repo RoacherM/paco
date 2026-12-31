@@ -25,6 +25,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import { builtInOffInstruction, type ResolvedAssembly } from "../assembly.js";
+import { guardSessionRequests, installContextWindow } from "../context-window.js";
 import { type Diagnostic, extensionLoadDiagnostics } from "../diagnostics.js";
 import { BUILT_IN_EXTENSION_NAMES, type BuiltInExtensionName } from "../manifest.js";
 import { PacoArgumentError } from "../errors.js";
@@ -595,6 +596,7 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
       },
     });
     const providers = await settleRegisteredProviders(services.modelRuntime);
+    installContextWindow(services.modelRuntime, services.settingsManager);
     const initial = await selectModel(services, sessionManager, transition);
     const diagnostics: Diagnostic[] = [
       ...services.diagnostics,
@@ -644,6 +646,7 @@ export async function createPacoRuntime(options: PacoSessionOptions): Promise<Ag
     const created = initial.autoSelect
       ? await withDefaultOnly(services.modelRuntime, create, initial.autoSelect === "none" ? [] : undefined)
       : await create();
+    guardSessionRequests(created.session);
     models.bind(created.session, transition);
     if (transition.source === "launch" && !transition.target && explicitLaunchModel(parsed, initial)) {
       models.rememberLaunch(created.session, initial.options.thinkingLevel);

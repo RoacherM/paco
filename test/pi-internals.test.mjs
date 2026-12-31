@@ -117,6 +117,24 @@ const registry = [
     },
   },
   {
+    id: "incoming-prompt-compaction",
+    async check() {
+      const { AgentSession } = await import("@earendil-works/pi-coding-agent");
+      assertFunction(AgentSession.prototype._compactBeforeNextAssistantResponse, "AgentSession._compactBeforeNextAssistantResponse");
+    },
+  },
+  {
+    id: "context-token-estimate",
+    async check() {
+      const { estimateContextTokens } = await import("@earendil-works/pi-ai/utils/estimate");
+      const estimate = estimateContextTokens([
+        { role: "assistant", timestamp: 1, stopReason: "stop", content: [], usage: { totalTokens: 31 } },
+        { role: "user", timestamp: 2, content: "1234567" },
+      ]);
+      assert.equal(estimate.tokens, 33);
+    },
+  },
+  {
     id: "model-thinking-levels",
     async check() {
       const { MODEL_THINKING_LEVELS } = await import("@earendil-works/pi-ai/providers/model-schema");

@@ -19,6 +19,7 @@ import {
 import { fuzzyFilter } from "@earendil-works/pi-tui";
 
 import type { ResolvedAssembly } from "./assembly.js";
+import { installContextWindow } from "./context-window.js";
 import { type Diagnostic, extensionLoadDiagnostics } from "./diagnostics.js";
 import { extensionLoadFailureHint, PROVIDER_LOGIN_HELP } from "./pi-output.js";
 import { settleRegisteredProviders } from "./provider-startup.js";
@@ -121,6 +122,7 @@ export async function runListModels(
   const { modelRuntime, resourceLoader } = services;
   // A provider that is not running just has no models to list (`notRunning` is not reported).
   const { warnings: providerWarnings } = await settleRegisteredProviders(modelRuntime);
+  installContextWindow(modelRuntime, services.settingsManager);
   const extensions = resourceLoader.getExtensions();
   // main.js createRuntime's list, in its order.
   const diagnostics: Diagnostic[] = [

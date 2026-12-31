@@ -11,6 +11,7 @@ import {
   normalizeBashTimeout,
   type BashGuardOptions,
 } from "../bash-guard.js";
+import { retainUnansweredInput } from "../context-window.js";
 import { findNearestProjectManifest } from "../project.js";
 import { FixedPointGuard, rawResultKey, REPEAT_NOTE } from "../repeat-guard.js";
 import {
@@ -28,6 +29,7 @@ import { crossProjectRefusal, type ProjectIdentity } from "../tui/project-guard.
 import { readUpdateCache, refreshUpdateCache, updateNotice } from "../update.js";
 import { initialLedgerOffset, inspectNewBackgroundPgids } from "./dispatch/reaper.js";
 import { createRequestBudgetExtension } from "./request-budget/index.js";
+import { toolFeedback } from "./tool-feedback.js";
 
 /** Welcome-page frame interval: about 24 frames a second. */
 const HEADER_FRAME_MS = 42;
@@ -433,7 +435,9 @@ export function createPacoRuntimeExtensions(
       let sessionActive = false;
       let headerTicker: FrameTicker | undefined;
       const resetRepeatGuard = installRepeatGuard(pi);
+      pi.on("tool_result", toolFeedback);
       const resetBashGuard = installBashExecutionGuard(pi);
+      pi.on("session_before_compact", retainUnansweredInput);
       createRequestBudgetExtension()(pi);
 
       // Dogfood D67: rpc's switch_session (and any other caller of Pi's switchSession) must refuse a

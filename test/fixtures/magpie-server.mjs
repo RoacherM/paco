@@ -7,9 +7,9 @@ export const magpieCatalog = [
   { id: "other/chat", native_endpoints: ["/v1/chat/completions"], pricing: { prompt: "0.0000005", input_cache_write: "0.000002" } },
 ];
 
-function anthropicEvents(model, toolCall) {
+function anthropicEvents(model, toolCall, inputTokens = 10) {
   const events = [
-    { type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+    { type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model, content: [], stop_reason: null, usage: { input_tokens: inputTokens, output_tokens: 0 } } },
     { type: "content_block_start", index: 0, content_block: toolCall ? { type: "tool_use", id: "tool_test", name: "echo", input: {} } : { type: "text", text: "" } },
     { type: "content_block_delta", index: 0, delta: toolCall ? { type: "input_json_delta", partial_json: '{"value":"你好"}' } : { type: "text_delta", text: "MAGPIE_OK 你好" } },
     { type: "content_block_stop", index: 0 },
@@ -63,7 +63,7 @@ export async function startMagpieServer() {
     response.writeHead(200, { "content-type": "text/event-stream" });
     if (state.malformedStream) return response.end('event: message_start\ndata: {bad-json}\n\n');
     if (path === "/v1/messages") {
-      response.end(anthropicEvents(parsed.model, state.toolCall));
+      response.end(anthropicEvents(parsed.model, state.toolCall, state.inputTokens));
     } else if (path === "/v1/responses") {
       response.end(responsesEvents(parsed.model));
     } else if (path === "/v1/chat/completions") {

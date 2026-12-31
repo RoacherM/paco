@@ -36,6 +36,14 @@ function listModels(t, extensions, extraArgs = [], options = {}) {
   return runPacoIn(t, extensions, { ...options, args: ["--list-models", ...extraArgs] });
 }
 
+test("--list-models displays the same capped window as the session and worker", (t) => {
+  const result = listModels(t, [fixture("faux-context-window.mjs")]);
+  assert.equal(result.status, 0, result.context);
+  assert.match(result.stdout, /paco-window\s+new\s+400K/);
+  assert.match(result.stdout, /paco-window\s+old\s+400K/);
+  assert.match(result.stdout, /paco-window\s+small\s+272K/);
+});
+
 function holdLoopExtension(t) {
   const dir = mkdtempSync(join(tmpdir(), "paco-list-models-hold-"));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));

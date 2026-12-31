@@ -601,6 +601,25 @@ test("bundled provider works without any configuration; an unchanged catalog lea
   assert.equal(existsSync(join(fixture.home, ".pi")), false);
 });
 
+test("a new 1M Opus route compacts before the follow-up with high summary effort and unchanged catalog metadata", async t => {
+  const server = await serverFor(t);
+  const fixture = setup(t, server.baseUrl);
+  const id = "auto/claude-opus-5-6";
+  server.state.catalog = [{ ...magpieCatalog[0], id, native_endpoints: ["/v1/messages"] }];
+  server.state.inputTokens = 383_000;
+  const followup = "abc ".repeat(22_000).trimEnd();
+  await cliRun(fixture, ["--provider", "magpie", "--model", id, "--thinking", "max",
+    "--no-tools", "--no-session", "-p", "first", followup]);
+  const calls = server.state.requests.filter(request => request.url.startsWith("/v1/messages")).map(r => r.body);
+  assert.deepEqual(calls.map(body => body.model), [id, id, id]);
+  assert.deepEqual(calls.map(body => body.output_config.effort), ["max", "high", "max"]);
+  assert.match(JSON.stringify(calls[1].messages), /<conversation>/);
+  assert.ok(!JSON.stringify(calls[1].messages).includes(followup));
+  assert.ok(JSON.stringify(calls[2].messages).includes(followup));
+  const store = JSON.parse(readFileSync(join(fixture.pacoHome, "state", "models-store.json"), "utf8"));
+  assert.equal(store.magpie.models.find(m => m.id === id).contextWindow, 1_000_000);
+});
+
 test("the saved default provider, scoped models and any provider casing all select Magpie", async (t) => {
   const server = await serverFor(t);
   const cases = [

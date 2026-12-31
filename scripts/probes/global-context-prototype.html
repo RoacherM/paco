@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paco · 全局上下文窗口</title>
+<style>
+:root{color-scheme:light dark;--paper:#f6f6f3;--ink:#272935;--sub:#676974;--line:#d9d9df;--panel:#fff;--violet:#7742bd;--green:#12744c;--red:#ba3929}
+@media(prefers-color-scheme:dark){:root{--paper:#141517;--ink:#e6e6ec;--sub:#a4a6af;--line:#383944;--panel:#1a1b20;--violet:#c7a2f8;--green:#8adab1;--red:#ff9790}}
+*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);font:15px/1.65 system-ui,sans-serif;margin:0 auto;max-width:960px;padding:clamp(16px,5vw,54px) clamp(14px,4vw,36px)}
+header,nav,.top,.row,.info{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:21px;letter-spacing:-.3px;margin:0}nav{justify-content:flex-start;border-bottom:1px solid var(--line);gap:22px;margin:19px 0 15px}
+button,select{font:inherit;color:inherit;background:transparent;cursor:pointer}button{border:0;border-bottom:2px solid transparent;padding:9px 0;color:var(--sub)}button[aria-pressed=true]{border-color:var(--violet);color:var(--ink)}
+select{border:1px solid var(--line);padding:5px 9px;border-radius:6px;max-width:100%}label{display:inline-flex;align-items:center;gap:5px}input{accent-color:var(--violet)}.term{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:15px 20px;margin:18px 0 12px;overflow-wrap:anywhere}
+.term,code,.number{font:14px/1.78 Menlo,ui-monospace,monospace}.top{padding-bottom:10px;border-bottom:1px solid var(--line)}#content{min-height:180px;padding:18px 0;white-space:pre-wrap}.input{border-block:1px solid var(--line);padding:9px 0}.muted,small{color:var(--sub)}.foot{margin-top:5px;text-align:right}.ok{color:var(--green)}.bad{color:var(--red)}.acc{color:var(--violet)}.info{font-size:13px;border-bottom:1px solid var(--line);padding:7px 0}p{margin:14px 0 0;font-size:14px;color:var(--sub)}#slider{font:inherit;display:block;width:100%;margin:8px 0 4px}
+@media(max-width:570px){nav{gap:13px}body{font-size:14px}.term,code,.number{font-size:12px}.term{padding:12px}#content{min-height:150px}.row{gap:6px}}
+</style>
+<header><h1>Paco · 全局上下文窗口</h1><small>示例数据 · 模拟终端</small></header>
+<nav id="scenes" aria-label="情景"></nav>
+<div class="row">
+<select id="model" aria-label="模型"><option>Opus 5.6</option><option>Opus 5.5</option><option>Sonnet 5.6</option><option>新增 1M 模型</option><option>272k 模型</option></select>
+<label><input type="checkbox" id="worker">子任务</label>
+<div><label><input type="radio" name="policy" id="old">修复前</label> <label><input type="radio" name="policy" checked id="fixed">修复后</label></div>
+</div>
+<div class="term" aria-live="polite">
+<div class="top"><span><span class="muted">main</span> ~/paco</span><span id="meter"></span></div>
+<div id="content"></div>
+<div class="input"><span class="ok">›</span> <span class="muted">▏</span></div>
+<div id="foot" class="foot muted"></div>
+</div>
+<div class="row"><label for="slider">送出前的上下文估计</label><output id="count" class="number"></output></div>
+<input id="slider" type="range" min="0" max="1000000" step="1" value="390000">
+<div class="info"><span>自动压缩触发线</span><span id="trigger" class="number"></span></div>
+<div class="info"><span>模型原生窗口</span><span id="window" class="number"></span></div>
+<p id="note"></p>
+<script>
+const el=id=>document.getElementById(id), fmt=x=>x.toLocaleString('en-US'), tk=x=>x>=1000000?'1M':Math.round(x/1000)+'k';
+let scene=0;
+const titles=['长会话','首次输入过大','压缩失败','长日志','编辑与图片'];
+const preset=[390000,410000,390000,160000,70000];
+function draw(){
+ const i=el('model').selectedIndex, user=el('worker').checked, fixed=el('fixed').checked, raw=i===4?272000:1000000;
+ const w=fixed?Math.min(raw,400000):raw, n=Number(el('slider').value);
+ const threshold=fixed?w-16384:i===1?(user?750000:383616):raw-16384;
+ el('meter').textContent=tk(n)+' / '+tk(w);el('count').textContent=fmt(n);el('trigger').textContent=fmt(threshold);el('window').textContent=fmt(raw);
+ el('foot').textContent=(user?'worker · ':'')+el('model').value+' (high)';
+ let msg='',note='';
+ const line=(marker,cls,text)=>'<span class="'+cls+'">'+marker+'</span> '+text+'\n';
+ if(scene===0){
+  msg=line('›','ok','继续跑测试。')+(n>threshold?line('⟲','acc','Compacting…')+line('✓','ok','Context compacted.')+line('›','ok','Waiting for response…'):line('›','ok','Waiting for response…'));
+  note='拖动滑块，查看追问发出前是否需要压缩。估计用量超过触发线时先尝试压缩，成功后继续使用原模型。';
+ }else if(scene===1){
+  msg=line('›','ok','[Pasted text]')+(fixed&&n>w?line('!','bad','Context exceeds '+fmt(w)+' tokens. Split the input or reduce attachments.'):line('›','ok','Waiting for response…'));
+  note='首条输入没有可供压缩的旧历史。超出有效预算时保留原文，给出拆分提示，停止该次模型请求。';
+ }else if(scene===2){
+  msg=line('⟲','acc','Compacting…')+line('!','bad','Auto-compaction failed: Summarization failed')+(fixed&&n>w?line('!','bad','Context exceeds '+fmt(w)+' tokens. Split the input or reduce attachments.'):'');
+  note=fixed?'模拟摘要失败。保留现有报错，另存不含正文的失败记录。普通回答的推理档位不变，摘要可以单独限制思考开销。':'压缩错误只在运行时显示，事后难以复核。';
+ }else if(scene===3){
+  msg=line('$','acc','npm test')+(fixed?'src/build.ts(3,8) error TS2307\n[... middle omitted · full output in /tmp/paco-…/output.log ...]\n':'[Showing last 2,000 lines]\n')+'Tests  1 failed, 428 passed\n'+line('×','bad','Command exited with code 1');
+  note=fixed?'给模型的长日志保留首尾、退出状态和完整日志路径，折叠重复进度刷新。后台任务仍由 Paco 托管。':'长输出可能丢掉最早的错误。';
+ }else{
+  msg=line('✓','ok','Edited src/config.ts')+(fixed?'<span class="ok">+ const limit = 400_000</span>\n':'')+line('✓','ok',fixed?'Read image file [image/png] · ui.png':'Read image file [image/png]');
+  note='此处预览模型收到的编辑和图片回执。短 diff 保留行号与关键行。TUI 仍用原有完整 diff。';
+ }
+ el('content').innerHTML=msg;el('note').textContent=note;
+ [...el('scenes').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===scene)));
+}
+titles.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{scene=i;el('slider').value=preset[i];draw()};el('scenes').append(b)});
+document.addEventListener('input',draw);draw();
+</script>
+</html>

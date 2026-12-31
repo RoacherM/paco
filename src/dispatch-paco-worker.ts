@@ -4,9 +4,10 @@
 // the parent's decision, passed down in the capsule; a child never re-decides it.
 import { dirname, join } from "node:path";
 
-import type { AgentSession, InlineExtension, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, InlineExtension } from "@earendil-works/pi-coding-agent";
 
 import { readPreloadedSkills, resolveAssembly, scopeAssemblyForTask, type ResolvedAssembly, type TaskAssemblyScope } from "./assembly.js";
+import { guardSessionRequests, installContextWindow } from "./context-window.js";
 import { resolveWorkerTools, type CreateWorkerSession, type WorkerCapsule } from "./extensions/dispatch/protocol.js";
 import { buildInlineExtensions } from "./extensions/index.js";
 import { defaultModelIssue, savedDefault, withDefaultOnly } from "./model-availability.js";
@@ -42,19 +43,6 @@ function workerAssembly(capsule: WorkerCapsule, options: PacoWorkerOptions): Res
     }),
     options,
   );
-}
-
-/** A worker has no human to run /compact: keep its own window compactable (in memory only). */
-function applyCompaction(manager: SettingsManager, model: AgentSession["model"]): void {
-  const cap = (value: number, fraction: number): number => (model?.contextWindow === undefined ? value : Math.min(value, Math.floor(model.contextWindow * fraction)));
-  const reserveTokens = cap(manager.getCompactionReserveTokens(model), 0.25);
-  const keepRecentTokens = cap(manager.getCompactionKeepRecentTokens(model), 0.4);
-  manager.applyOverrides({
-    compaction: {
-      enabled: true, reserveTokens, keepRecentTokens,
-      ...(model === undefined ? {} : { modelOverrides: { [`${model.provider}/${model.id}`]: { reserveTokens, keepRecentTokens } } }),
-    },
-  });
 }
 
 function systemPromptParts(capsule: WorkerCapsule, preloaded: ReadonlyArray<{ name: string; text: string }>): string[] {
@@ -105,6 +93,7 @@ export const createWorkerSession: CreateWorkerSession = async (capsule, extensio
   if (errors.length > 0) throw new Error(errors.map((diagnostic) => diagnostic.message).join("; "));
   const providers = await settleRegisteredProviders(modelRuntime);
   for (const warning of providers.warnings) process.stderr.write(`Warning: ${warning.message}\n`);
+  installContextWindow(modelRuntime, settingsManager, true);
   const resolved = capsule.model === undefined ? undefined : sdk.resolveCliModel({ cliModel: capsule.model, modelRuntime });
   const notRunning = notRunningWarnings(providers, {
     defaultProvider: resolved?.model === undefined ? settingsManager.getDefaultProvider() : undefined,
@@ -122,8 +111,8 @@ export const createWorkerSession: CreateWorkerSession = async (capsule, extensio
   });
   const restricted = !resolved && (savedDefault(settingsManager) || sessionManager.buildSessionContext().model);
   const { session } = restricted ? await withDefaultOnly(modelRuntime, create) : await create();
+  guardSessionRequests(session);
   await session.bindExtensions({ mode: "print" });
   assertWorkerModelAvailable(session, notRunning);
-  applyCompaction(settingsManager, session.model);
   return session;
 };
