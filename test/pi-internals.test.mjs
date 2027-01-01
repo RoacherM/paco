@@ -369,7 +369,8 @@ const registry = [
       // Where Pi writes it outside the TUI, it goes out in one write: console.error of the whole
       // message (main.js, print-mode.js), or one JSON line (rpc's serializeJsonLine, json mode).
       const mainPath = join(piDist, "main.js");
-      assert.match(readFileSync(mainPath, "utf8"), /console\.error\(chalk\.red\(formatNoModelsAvailableMessage\(\)\)\)/, `${mainPath} writes "No models available" differently -- ${why}`);
+      assert.match(readFileSync(mainPath, "utf8"), /console\.error\(chalk\.red\(modelFallbackMessage \?\? formatNoModelsAvailableMessage\(\)\)\)/,
+        `${mainPath} writes "No models available" differently -- ${why}`);
       const printPath = join(piDist, "modes", "print-mode.js");
       const printText = readFileSync(printPath, "utf8");
       assert.match(printText, /console\.error\(assistantMsg\.errorMessage \|\|/, `${printPath} writes a failed reply differently -- ${why}`);
@@ -497,14 +498,19 @@ const registry = [
       const fakeTui = { requestRender() {}, terminal: { rows: 40, columns: 120 } };
       const editor = new piTui.Editor(fakeTui, { borderColor: (text) => text, selectList: getSelectListTheme() }, {});
       const stack = editor.undoStack;
-      assert.ok(stack && typeof stack.length === "number" && typeof stack.pop === "function", "Editor has no private `undoStack` {length, pop}");
+      assert.ok(stack && typeof stack.push === "function", "Editor has no private undoStack.push");
       for (const key of "ab cd") editor.handleInput(key);
-      const depth = stack.length;
       editor.handleInput("\x7f");
-      editor.handleInput("\x7f");
-      assert.equal(stack.length, depth + 2, "each Backspace no longer pushes its own undo snapshot (the D27 premise); re-check ChipEditor.removeChipFragments");
-      stack.pop(); // the second Backspace's snapshot: both deletes are now one undo step
-      assert.equal(stack.length, depth + 1);
+      const push = stack.push;
+      let suppressed = 0;
+      stack.push = () => { suppressed++; };
+      try {
+        editor.handleInput("\x7f");
+      } finally {
+        stack.push = push;
+      }
+      assert.equal(editor.getText(), "ab ");
+      assert.equal(suppressed, 1, "Backspace no longer saves an undo snapshot via undoStack.push");
       editor.handleInput("\x1f"); // Ctrl+- (undo)
       assert.equal(editor.getText(), "ab cd", "undo no longer restores the snapshot on top of `undoStack`");
     },

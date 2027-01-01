@@ -759,10 +759,8 @@ export class ChipEditor {
     // contentless, even when both read the same (`[Pasted: 6 lines]` edited to 6 other lines): a
     // single setText of equal text would push no undo step and keep the old slot. Merged into one
     // undo step, like expanding a chip.
-    const undoDepth = this.undoStack().length + 1;
     this.setText(before + after);
-    this.setText(before + (decision?.label ?? content) + after);
-    this.dropUndoSnapshotsAbove(undoDepth);
+    this.withoutUndoSnapshots(() => this.setText(before + (decision?.label ?? content) + after));
     if (decision !== undefined) this.attachContent(decision.label, content, chip.offset);
     return true;
   }
@@ -802,32 +800,34 @@ export class ChipEditor {
     const keys: string[] = [];
     if (cutAtStart) for (let i = cutAtStart.start; i < prefix; i += 1) keys.push(BACKSPACE);
     if (cutAtEnd) for (let i = deletedEnd; i < cutAtEnd.end; i += 1) keys.push(FORWARD_DELETE);
-    const settle = keys.length > 0 && !this.inner.isShowingAutocomplete();
+    if (!keys.length) return;
+    const settle = !this.inner.isShowingAutocomplete();
     // The user's own key already pushed the snapshot with the whole chip; the synthetic ones would
     // make Ctrl+- bring the label back one character at a time (dogfood D27).
-    const undoDepth = this.undoStack().length;
-    keys.forEach((key, i) => {
-      if (settle && checksAutocomplete && i === keys.length - 1) this.cancelAutocompleteRequests();
-      this.innerInput(key);
+    this.withoutUndoSnapshots(() => {
+      for (const [i, key] of keys.entries()) {
+        if (settle && checksAutocomplete && i === keys.length - 1) this.cancelAutocompleteRequests();
+        this.innerInput(key);
+      }
     });
-    this.dropUndoSnapshotsAbove(undoDepth);
     if (settle && !checksAutocomplete) this.cancelAutocompleteRequests();
   }
 
-  /** pi-tui's private `Editor.undoStack` (docs/pi-internals.md `editor-undo-stack`). Pi groups
-   * undo steps only for typed words, and has no public way to make several keystrokes one step. */
-  private undoStack(): { length: number; pop(): unknown } {
-    const stack = (this.inner as unknown as { undoStack?: { length: number; pop(): unknown } }).undoStack;
-    if (!stack || typeof stack.length !== "number" || typeof stack.pop !== "function") {
-      throw new Error("ChipEditor: pi-tui's Editor no longer has a private `undoStack` {length, pop}; chip deletion depends on it (see src/tui/paste-chips.ts)");
+  /** The first edit already saved the whole chip. Skip snapshots of the remaining synchronous
+   * edits. Pi's bounded stack evicts old entries at capacity, so its length cannot tell us
+   * how many intermediate snapshots to pop (docs/pi-internals.md, editor-undo-stack). */
+  private withoutUndoSnapshots(edit: () => void): void {
+    const stack = (this.inner as unknown as { undoStack?: { push(snapshot: unknown): void } }).undoStack;
+    if (typeof stack?.push !== "function") {
+      throw new Error("ChipEditor: pi-tui's Editor.undoStack.push is missing (see docs/pi-internals.md)");
     }
-    return stack;
-  }
-
-  /** Makes everything pushed since the stack was `depth` deep part of the step below it. */
-  private dropUndoSnapshotsAbove(depth: number): void {
-    const stack = this.undoStack();
-    while (stack.length > depth) stack.pop();
+    const push = stack.push;
+    stack.push = () => {};
+    try {
+      edit();
+    } finally {
+      stack.push = push;
+    }
   }
 
   /** Pi's Editor has no public cancel; setAutocompleteProvider() starts with cancelAutocomplete()
@@ -840,10 +840,11 @@ export class ChipEditor {
     const cursor = this.inner.getCursor();
     this.moveCursorToColumn(cursor.line, chip.end);
     // One undo step, like a paste: keep only the first Backspace's snapshot (the chip still whole).
-    const undoDepth = this.undoStack().length + 1;
-    for (let i = chip.start; i < chip.end; i += 1) this.innerInput(BACKSPACE);
-    this.insertTextAtCursor(chip.content);
-    this.dropUndoSnapshotsAbove(undoDepth);
+    this.innerInput(BACKSPACE);
+    this.withoutUndoSnapshots(() => {
+      for (let i = chip.start + 1; i < chip.end; i += 1) this.innerInput(BACKSPACE);
+      this.insertTextAtCursor(chip.content);
+    });
     this.lastPastedChip = undefined;
   }
 

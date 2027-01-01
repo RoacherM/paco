@@ -44,6 +44,20 @@ test("--list-models displays the same capped window as the session and worker", 
   assert.match(result.stdout, /paco-window\s+small\s+272K/);
 });
 
+test("the bundled Anthropic catalog caps Opus and Sonnet 5.6 without expanding Haiku", (t) => {
+  const result = listModels(t, [], ["anthropic"], {
+    setup(_root, home) {
+      const state = join(home, ".paco", "state");
+      mkdirSync(state, { recursive: true });
+      writeFileSync(join(state, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: "offline" } }));
+    },
+  });
+  assert.equal(result.status, 0, result.context);
+  assert.match(result.stdout, /^anthropic\s+claude-opus-5-6\s+400K\s/m);
+  assert.match(result.stdout, /^anthropic\s+claude-sonnet-5-6\s+400K\s/m);
+  assert.match(result.stdout, /^anthropic\s+claude-haiku-4-5\s+200K\s/m);
+});
+
 function holdLoopExtension(t) {
   const dir = mkdtempSync(join(tmpdir(), "paco-list-models-hold-"));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));

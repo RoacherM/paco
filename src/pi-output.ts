@@ -70,8 +70,7 @@ export function piProviderLoginHelp(): string {
   ].join("\n");
 }
 
-/** SGR codes around a line break: chalk closes and reopens its color at every newline, so Pi's
- * `chalk.red(formatNoModelsAvailableMessage())` on a color terminal splits the guidance there. */
+/** Chalk closes and reopens its color at every newline in Pi's no-model guidance. */
 const SGR_LINE_BREAK = String.raw`(?:\x1b\[[\d;]*m)*\r?\n(?:\x1b\[[\d;]*m)*`;
 
 /** `rewritePiText` plus the SDK's session-file error, for diagnostics only: stderr and the message a

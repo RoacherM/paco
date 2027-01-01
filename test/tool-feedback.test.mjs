@@ -89,16 +89,21 @@ test("Pi edit returns numbered changes and neighbors, keeping the complete diff 
   assert.match(neighbor.content[0].text, /\n\+2 change$/);
 });
 
-test("Pi image read names the actual file while retaining image bytes, resize notes and ordinary text", async t => {
+test("Pi names image files once and Paco preserves the native receipt and image data", async t => {
   const dir = temporary(t);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
   const input = { path: "ui $&.png" };
   writeFileSync(join(dir, input.path), png);
   const result = await createReadTool(dir).execute("a", input);
+  const note = "Read image file ui $&.png [image/png]";
+  assert.equal(result.content[0].text, note);
+  assert.equal(result.structuredContent.note, note);
+  assert.equal(result.content[1].type, "image");
+  assert.equal(result.content[1].data, png.toString("base64"));
   result.content[0].text += "\nimage note";
   const raw = event("read", result, input);
-  const patch = toolFeedback(raw);
-  assert.equal(patch.content[0].text, "Read image file [image/png] · ui $&.png\nimage note");
-  assert.equal(patch.content[1], result.content[1]);
+  const before = structuredClone(raw);
+  assert.equal(toolFeedback(raw), undefined);
+  assert.deepEqual(raw, before);
   assert.equal(toolFeedback({ ...raw, content: result.content.slice(0, 1) }), undefined);
 });

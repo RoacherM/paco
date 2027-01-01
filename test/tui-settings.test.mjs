@@ -71,6 +71,8 @@ const SUBMENU = "Default thinking level per model";
 const HIDDEN = [
   "Show images", "Image width", "Editor padding", "Output padding", "Clear on shrink",
   "Hide thinking", "Mermaid diagrams", "Notices", "Collapse changelog", "Quiet startup",
+  // Paco uses its own Markdown theme and leaves link display at the terminal default.
+  "Show link URLs",
   "Default project trust", "Warnings", "TUI mode", "Fullscreen exit output", "Theme",
   // Pi 1.4 added /share's upload destination (auto/gist/radius). Paco's /share only creates a GitHub
   // gist, with no Radius identity, so the setting would change nothing.
@@ -201,6 +203,7 @@ test("Default thinking level per model (D29): the submenu saves a model's level,
   const levels = after(marks, "models", "levels");
   assert.match(levels, /Step 2\/2 · Select default thinking level for this model/);
   assert.match(levels, /off +No reasoning[\s\S]*high +Deep reasoning/);
+  assert.doesNotMatch(levels, /~\d+k tokens/);
   assert.doesNotMatch(levels, /clear override/);
   assert.match(after(marks, "levels", "saved"), /thinker-b \[paco-faux\] +low/);
   assert.deepEqual(env.readSettings(), { modelThinkingLevels: { "paco-faux/thinker-b": "low" } });
@@ -510,7 +513,8 @@ test("Paco's items match Pi's SettingsSelectorComponent: same order, labels, des
     httpIdleTimeoutMs: settings.getHttpIdleTimeoutMs(), cacheWarmingMode: settings.getCacheWarmingMode(),
     thinkingLevel: "medium", availableThinkingLevels: ["off", "medium"], modelThinkingLevels: {},
     currentTheme: "dark", availableThemes: ["dark"], hideThinkingBlock: false,
-    mermaidRenderingMode: settings.getMermaidRenderingMode(), notices: settings.getNotices(),
+    mermaidRenderingMode: settings.getMermaidRenderingMode(), showLinkUrls: settings.getShowLinkUrls(),
+    notices: settings.getNotices(),
     collapseChangelog: settings.getCollapseChangelog(),
     doubleEscapeAction: settings.getDoubleEscapeAction(), treeFilterMode: settings.getTreeFilterMode(),
     showHardwareCursor: settings.getShowHardwareCursor(), editorPaddingX: settings.getEditorPaddingX(),

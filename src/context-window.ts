@@ -16,7 +16,7 @@ const HEADROOM = DEFAULT_COMPACTION_SETTINGS.reserveTokens;
 type ChatModel = Model<Api>;
 
 /** Pi checks a new run before appending its prompt, then checks again
- * between tool calls. Reuse that same Pi 1.10 check when the newly
+ * between tool calls. Reuse the same Pi check when the newly
  * appended user input can push a previously safe session over the line.
  * The original prepareRequest rebuilds the projection and routes virtual models. */
 function checkIncomingPrompt(session: AgentSession): void {

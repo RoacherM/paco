@@ -673,6 +673,38 @@ for (const [name, key, setup] of [
   });
 }
 
+// Pi 1.11 evicts the oldest snapshot on the 1,001st push. A full stack keeps
+// the same length while a chip edit is producing intermediate states.
+for (const operation of ["delete", "expand", "replace"]) {
+  test("one undo restores the whole chip with a full Pi undo stack after " + operation, () => {
+    const editor = makeEditor();
+    for (let i = 0; i < 1000; i++) editor.setText(String(i));
+    editor.setText("");
+    paste(editor, A);
+    if (operation === "delete") {
+      editor.handleInput(BACKSPACE);
+      assert.equal(editor.getText(), "");
+    } else {
+      editor.handleInput(LEFT);
+      if (operation === "expand") {
+        editor.handleInput(ENTER);
+        assert.equal(editor.getText(), A);
+      } else {
+        assert.equal(editor.replaceTextChip(editor.chipAtCursor(), B), true);
+        assert.equal(editor.getExpandedText(), B);
+      }
+    }
+    editor.handleInput(UNDO);
+    assert.equal(editor.getText(), "[Pasted: 4 lines]");
+    assert.equal(editor.getExpandedText(), A);
+    editor.handleInput(UNDO);
+    assert.equal(editor.getText(), "");
+    editor.setText("next draft");
+    editor.handleInput(UNDO);
+    assert.equal(editor.getText(), "", "subsequent edits still record undo snapshots");
+  });
+}
+
 test("one undo takes back a chip expansion, with the chip's content", () => {
   const editor = makeEditor();
   paste(editor, A);

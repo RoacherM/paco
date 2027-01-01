@@ -85,17 +85,10 @@ function editPreview(diff: string): string {
 
 function feedbackText(event: ToolResultEvent, text: string): string {
   if (event.toolName === "bash") return bashFeedback(event, text);
-  if (event.isError) return text;
-  if (event.toolName === "edit") {
-    const diff = (event.details as { diff?: unknown } | undefined)?.diff;
-    const preview = typeof diff === "string" ? editPreview(diff) : "";
-    return preview ? text + "\n" + preview : text;
-  }
-  const path = event.input?.path;
-  if (event.toolName === "read" && typeof path === "string" && event.content.some(item => item.type === "image")) {
-    return text.replace(/^Read image file \[image\/[^\]\n]+\]/, label => label + " · " + path);
-  }
-  return text;
+  if (event.toolName !== "edit" || event.isError) return text;
+  const diff = (event.details as { diff?: unknown } | undefined)?.diff;
+  const preview = typeof diff === "string" ? editPreview(diff) : "";
+  return preview ? text + "\n" + preview : text;
 }
 
 /** Only replace model-visible text. Leave Pi's diff, images, structured
