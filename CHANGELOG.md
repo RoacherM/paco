@@ -2,6 +2,14 @@
 
 记录 Paco（0.2.10 及以前叫 Epi）各版本的主要变更与特性展示链接。四模型综合评测数据见 [README · Benchmark（FrontierHarness Eval v1.1）](README.zh-CN.md#benchmarkfrontierharness-eval-v11)。
 
+**0.3.11：Pi SDK 升级至 1.12.0，支持 Claude Opus 5.6 和 Sonnet 5.6**
+
+[→ 特性展示](docs/showcase/0.3.11/README.md)
+
+- **更新内置模型目录**。Anthropic 新增 Claude Opus 5.6 和 Sonnet 5.6。两个模型都沿用 Paco 的 400K 全局上下文上限和长会话压缩保护。
+- **长时间编辑后仍能一步撤销**。Pi 的撤销记录达到 1,000 条后，删除、展开或替换粘贴块，再按一次 `Ctrl+-` 就能恢复整个粘贴块和原文。
+- **同步 Pi 的工具回执和思考等级说明**。读取图片时保留 Pi 返回的文件路径，避免重复显示。思考等级按推理强度描述，去掉不适用于自适应推理模型的固定 token 估算。
+
 **0.3.10：全局 400k 上下文上限、长会话压缩保护和工具回执改进**
 
 [→ 特性展示](docs/showcase/0.3.10/README.md)
